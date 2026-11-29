@@ -181,20 +181,21 @@ fun AppNavHost(
     val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     fun selectTab(target: DockItem) {
-        if (target == primary || primary == null) return
-        if (route == Routes.HOME) onSeasonChange(preview)
-        if (target == DockItem.Plan) {
-            navController.navigate(Routes.seasonalPlanning(dockSeason)) { launchSingleTop = true }
-        } else if (target == DockItem.Home) {
+        val from = navController.currentDestination?.route ?: return
+        val destination = when (target) {
+            DockItem.Home -> Routes.HOME
+            DockItem.Trips -> Routes.TRIPS
+            DockItem.Community -> Routes.COMMUNITY
+            DockItem.Profile -> Routes.PROFILE
+            DockItem.Plan -> Routes.seasonalPlanning(if (from == Routes.HOME) preview else season)
+        }
+        if (from == destination || from !in setOf(Routes.HOME, Routes.TRIPS, Routes.COMMUNITY, Routes.PROFILE)) return
+        if (from == Routes.HOME) onSeasonChange(preview)
+        if (target == DockItem.Home) {
             navController.popBackStack(Routes.HOME, inclusive = false)
         } else {
-            val destination = when (target) {
-                DockItem.Trips -> Routes.TRIPS
-                DockItem.Profile -> Routes.PROFILE
-                else -> Routes.COMMUNITY
-            }
             navController.navigate(destination) {
-                popUpTo(Routes.HOME)
+                if (target != DockItem.Plan) popUpTo(Routes.HOME)
                 launchSingleTop = true
             }
         }
@@ -499,7 +500,7 @@ fun AppNavHost(
             exit = slideOutVertically(tween(220)) { it },
         ) {
             SeasonalDock(dockSeason, primary ?: if (route == Routes.PLANNING_ROUTE) DockItem.Plan else lastTab,
-                warning, ::selectTab)
+                warning, onPick = { selectTab(it) })
         }
     }
 
