@@ -81,6 +81,7 @@ import kotlinx.coroutines.delay
 
 @Composable
 fun CommunityScreen(
+    onFeedVisible: (Boolean) -> Unit,
     container: AppContainer,
     onUsePlan: (String, Int) -> Unit,
     onBack: () -> Unit,
@@ -90,6 +91,8 @@ fun CommunityScreen(
         factory = CommunityViewModel.factory(container, context),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    androidx.compose.runtime.SideEffect { onFeedVisible(state.selectedPost == null && !state.publishOpen) }
 
     LaunchedEffect(state.notice) {
         if (state.notice != null) {
@@ -157,7 +160,7 @@ private fun Feed(
             start = 14.dp,
             end = 14.dp,
             top = 14.dp,
-            bottom = 30.dp,
+            bottom = com.omniroute.app.ui.DockContentPadding,
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {

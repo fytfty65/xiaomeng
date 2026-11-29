@@ -1,5 +1,6 @@
 package com.omniroute.app.feature.home
 
+import com.omniroute.app.ui.DockContentPadding
 import android.animation.ValueAnimator
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
@@ -33,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,16 +42,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import com.omniroute.app.AppContainer
 import com.omniroute.app.R
-import com.omniroute.app.core.network.dto.UserDto
 import com.omniroute.app.core.ui.ContentMaxWidth
 import com.omniroute.app.core.ui.theme.JourneySeason
 import com.omniroute.app.core.ui.theme.LocalAppPalette
@@ -60,10 +56,9 @@ import java.time.LocalTime
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(
-    container: AppContainer,
-    initialUser: UserDto?,
-    refreshTick: Int,
+internal fun HomeScreen(
+    viewModel: HomeViewModel,
+    onPreview: (JourneySeason) -> Unit,
     onStartPlanning: () -> Unit,
     onQuickPlan: (String, Int) -> Unit,
     onSeasonChange: (JourneySeason) -> Unit,
@@ -74,15 +69,10 @@ fun HomeScreen(
     onOpenProfile: () -> Unit,
     onLoggedOut: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val viewModel: HomeViewModel = viewModel(
-        factory = viewModelFactory {
-            initializer { HomeViewModel(container, context.applicationContext, initialUser) }
-        },
-    )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val preference = LocalJourneySeason.current
     var season by rememberSaveable(preference) { mutableStateOf(preference) }
+    androidx.compose.runtime.SideEffect { onPreview(season) }
     var playing by rememberSaveable { mutableStateOf(true) }
     val listState = rememberLazyListState()
     var accountOpen by rememberSaveable { mutableStateOf(false) }
@@ -107,7 +97,10 @@ fun HomeScreen(
         action()
     }
 
-    LaunchedEffect(refreshTick) { viewModel.onRefreshTick(refreshTick) }
+    LifecycleResumeEffect(viewModel) {
+        viewModel.loadTrips()
+        onPauseOrDispose { }
+    }
     LaunchedEffect(viewModel) { viewModel.events.collect { onLoggedOut() } }
 
     val greeting = stringResource(
@@ -148,7 +141,7 @@ fun HomeScreen(
             ) {
                 LazyColumn(
                     state = listState,
-                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 24.dp),
+                    contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = DockContentPadding),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize().wheelScroll(listState),
                 ) {

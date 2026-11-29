@@ -30,7 +30,6 @@ internal data class HomeUiState(
     val tripsError: String? = null,
     val alerts: HomeAlerts? = null,
     val alertsUnavailable: Boolean = false,
-    val lastRefreshTick: Int = 0,
     val refreshing: Boolean = false,
 )
 
@@ -62,42 +61,22 @@ internal class HomeViewModel(
     private val _events = MutableSharedFlow<HomeEvent>(extraBufferCapacity = 1)
     val events: SharedFlow<HomeEvent> = _events.asSharedFlow()
     private var alertsJob: Job? = null
+    private var tripsJob: Job? = null
 
     init {
         loadProfile()
-        loadTrips()
-        loadAlerts()
-    }
-
-    /** 从其它页面返回时递增的刷新信号；重复值直接忽略，避免重建时重复拉取。 */
-    fun onRefreshTick(tick: Int) {
-        if (tick == _state.value.lastRefreshTick) return
-        _state.update { it.copy(lastRefreshTick = tick) }
-        loadTrips()
-        loadAlerts()
     }
 
     /** 下拉刷新：行程与未读数一起重拉，失败时保留旧列表只提示错误。 */
     fun refresh() {
         if (_state.value.refreshing) return
         _state.update { it.copy(refreshing = true) }
-        val alertRefresh = loadAlerts()
+        val alerts = loadAlerts()
+        val trips = requestTrips()
         viewModelScope.launch {
-            val tripsOutcome = withContext(Dispatchers.IO) {
-                runCatching { container.planningRepository.listTrips() }
-            }
-            alertRefresh.join()
-            _state.update { current ->
-                val error = tripsOutcome.exceptionOrNull()?.let {
-                    it.message ?: context.getString(R.string.home_error_trips)
-                }
-                current.copy(
-                    trips = tripsOutcome.getOrNull() ?: current.trips,
-                    tripsError = error,
-                    loadingTrips = false,
-                    refreshing = false,
-                )
-            }
+            trips.join()
+            alerts.join()
+            _state.update { it.copy(refreshing = false) }
         }
     }
 
@@ -122,8 +101,13 @@ internal class HomeViewModel(
     }
 
     fun loadTrips() {
+        requestTrips()
+    }
+
+    private fun requestTrips(): Job {
+        tripsJob?.cancel()
         _state.update { it.copy(loadingTrips = true) }
-        viewModelScope.launch {
+        return viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {
                 runCatching { container.planningRepository.listTrips() }
             }
@@ -137,10 +121,10 @@ internal class HomeViewModel(
                     )
                 }
             }
-        }
+        }.also { tripsJob = it }
     }
 
-    private fun loadAlerts(): Job {
+    fun loadAlerts(): Job {
         alertsJob?.cancel()
         return viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) {

@@ -1,5 +1,16 @@
 package com.omniroute.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.navigation.compose.currentBackStackEntryAsState
+import com.omniroute.app.feature.home.HomeViewModel
+import com.omniroute.app.feature.home.TripsScreen
 import androidx.navigation.NavBackStackEntry
 import com.omniroute.app.core.ui.theme.SeasonEditionTheme
 import androidx.compose.foundation.layout.Box
@@ -14,7 +25,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -66,6 +76,7 @@ private object Routes {
     const val LOGIN = "login"
     const val FORGOT_PASSWORD = "forgot_password"
     const val HOME = "home"
+    const val TRIPS = "trips"
     const val PROFILE = "profile"
     const val ROOM = "room"
     const val COMMUNITY = "community"
@@ -127,8 +138,6 @@ fun AppNavHost(
     var notice by remember { mutableStateOf<String?>(null) }
     // Java 数据层是阻塞式 API，这里只维护一份 Compose 可观察的用户快照。
     var currentUser by remember { mutableStateOf(container.authRepository.user) }
-    // 保存行程后回到首页时递增，触发首页重新拉取行程列表。
-    var homeRefreshTick by remember { mutableIntStateOf(0) }
     val lastUsername = container.settingsStore.lastUsername
 
     LaunchedEffect(Unit) {
@@ -156,275 +165,341 @@ fun AppNavHost(
         return
     }
 
-    NavHost(navController = navController, startDestination = resolvedStart) {
-        composable(Routes.LOGIN) {
-            LoginScreen(
-                initialUsername = lastUsername,
-                notice = notice,
-                season = season,
-                onSeasonChange = onSeasonChange,
-                onLogin = { username, password ->
-                    withContext(Dispatchers.IO) {
-                        runCatching { container.authRepository.login(username, password) }
-                    }
-                },
-                onRegister = { username, password, nickname ->
-                    withContext(Dispatchers.IO) {
-                        runCatching { container.authRepository.register(username, password, nickname) }
-                    }
-                },
-                onLoggedIn = { user ->
-                    notice = null
-                    container.settingsStore.setLastUsername(user.username)
-                    navController.navigate(Routes.HOME) {
-                        popUpTo(navController.graph.startDestinationId) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                },
-                onForgotPassword = {
-                    notice = null
-                    navController.navigate(Routes.FORGOT_PASSWORD)
-                },
-            )
-        }
+    val entry by navController.currentBackStackEntryAsState()
+    val route = entry?.destination?.route
+    val primary = when (route) {
+        Routes.HOME -> DockItem.Home
+        Routes.TRIPS -> DockItem.Trips
+        Routes.COMMUNITY -> DockItem.Community
+        Routes.PROFILE -> DockItem.Profile
+        else -> null
+    }
+    var preview by remember(season) { mutableStateOf(season) }
+    var lastTab by remember { mutableStateOf(DockItem.Home) }
+    var feedVisible by remember(entry) { mutableStateOf(true) }
+    val dockSeason = if (route == Routes.HOME) preview else season
+    val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
-        composable(Routes.FORGOT_PASSWORD) {
-            SeasonEditionTheme(season) {
-                ForgotPasswordScreen(
-                    onRequestReset = { username ->
-                        withContext(Dispatchers.IO) {
-                            runCatching { container.authRepository.forgotPassword(username) }
-                        }
-                    },
-                    onResetPassword = { token, newPassword ->
-                        withContext(Dispatchers.IO) {
-                            runCatching { container.authRepository.resetPassword(token, newPassword) }
-                        }
-                    },
-                    onBackToLogin = { navController.popBackStack() },
-                )
+    fun selectTab(target: DockItem) {
+        if (target == primary || primary == null) return
+        if (route == Routes.HOME) onSeasonChange(preview)
+        if (target == DockItem.Plan) {
+            navController.navigate(Routes.seasonalPlanning(dockSeason)) { launchSingleTop = true }
+        } else if (target == DockItem.Home) {
+            navController.popBackStack(Routes.HOME, inclusive = false)
+        } else {
+            val destination = when (target) {
+                DockItem.Trips -> Routes.TRIPS
+                DockItem.Profile -> Routes.PROFILE
+                else -> Routes.COMMUNITY
+            }
+            navController.navigate(destination) {
+                popUpTo(Routes.HOME)
+                launchSingleTop = true
             }
         }
+    }
 
-        composable(Routes.HOME) {
-            HomeScreen(
-                container = container,
-                initialUser = currentUser,
-                refreshTick = homeRefreshTick,
-                onStartPlanning = { navController.navigate(Routes.PLANNING) },
-                onQuickPlan = { city, days ->
-                    navController.navigate(Routes.quickPlanning(city, days)) { launchSingleTop = true }
-                },
-                onSeasonChange = onSeasonChange,
-                onOpenSeason = { navController.navigate(Routes.SEASON) },
-                onOpenTrip = { tripId ->
-                    if (tripId.isNotBlank()) {
-                        navController.navigate(Routes.tripDetail(tripId))
-                    }
-                },
-                onOpenRoom = { navController.navigate(Routes.ROOM) },
-                onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
-                onOpenProfile = { navController.navigate(Routes.PROFILE) },
-                onLoggedOut = {
-                    navController.navigate(Routes.LOGIN) {
-                        popUpTo(navController.graph.startDestinationId) { inclusive = true }
-                        launchSingleTop = true
-                    }
-                },
-            )
-        }
-
-        composable(Routes.SEASON) {
-            SeasonDetailScreen(
-                season = season,
-                onStartPlanning = { preview -> navController.navigate(Routes.seasonalPlanning(preview)) },
-                onBack = { navController.popBackStack() },
-            )
-        }
-
-        composable(Routes.PROFILE) {
-            SeasonEditionTheme(season) {
-                ProfileScreen(
-                    container = container,
-                    initialUser = currentUser,
+    Box(Modifier.fillMaxSize()) {
+        NavHost(navController = navController, startDestination = resolvedStart) {
+            composable(Routes.LOGIN) {
+                LoginScreen(
+                    initialUsername = lastUsername,
+                    notice = notice,
                     season = season,
                     onSeasonChange = onSeasonChange,
-                    onOpenTrips = {
-                        homeRefreshTick++
-                        navController.popBackStack()
+                    onLogin = { username, password ->
+                        withContext(Dispatchers.IO) {
+                            runCatching { container.authRepository.login(username, password) }
+                        }
                     },
-                    onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
+                    onRegister = { username, password, nickname ->
+                        withContext(Dispatchers.IO) {
+                            runCatching { container.authRepository.register(username, password, nickname) }
+                        }
+                    },
+                    onLoggedIn = { user ->
+                        notice = null
+                        container.settingsStore.setLastUsername(user.username)
+                        navController.navigate(Routes.HOME) {
+                            popUpTo(navController.graph.id) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                    onForgotPassword = {
+                        notice = null
+                        navController.navigate(Routes.FORGOT_PASSWORD)
+                    },
+                )
+            }
+
+            composable(Routes.FORGOT_PASSWORD) {
+                SeasonEditionTheme(season) {
+                    ForgotPasswordScreen(
+                        onRequestReset = { username ->
+                            withContext(Dispatchers.IO) {
+                                runCatching { container.authRepository.forgotPassword(username) }
+                            }
+                        },
+                        onResetPassword = { token, newPassword ->
+                            withContext(Dispatchers.IO) {
+                                runCatching { container.authRepository.resetPassword(token, newPassword) }
+                            }
+                        },
+                        onBackToLogin = { navController.popBackStack() },
+                    )
+                }
+            }
+
+            composable(Routes.HOME) { owner ->
+                HomeScreen(
+                    viewModel = homeModel(owner, container),
+                    onPreview = { preview = it },
+                    onStartPlanning = { navController.navigate(Routes.PLANNING) },
+                    onQuickPlan = { city, days ->
+                        navController.navigate(Routes.quickPlanning(city, days)) { launchSingleTop = true }
+                    },
+                    onSeasonChange = onSeasonChange,
+                    onOpenSeason = { navController.navigate(Routes.SEASON) },
+                    onOpenTrip = { tripId ->
+                        if (tripId.isNotBlank()) {
+                            navController.navigate(Routes.tripDetail(tripId))
+                        }
+                    },
                     onOpenRoom = { navController.navigate(Routes.ROOM) },
-                    onOpenCommunity = { navController.navigate(Routes.COMMUNITY) },
-                    onOpenGallery = { navController.navigate(Routes.GALLERY) },
+                    onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
+                    onOpenProfile = { navController.navigate(Routes.PROFILE) },
                     onLoggedOut = {
                         navController.navigate(Routes.LOGIN) {
-                            popUpTo(navController.graph.startDestinationId) { inclusive = true }
-                            launchSingleTop = true
-                        }
-                    },
-                    onBack = {
-                        homeRefreshTick++
-                        navController.popBackStack()
-                    },
-                )
-            }
-        }
-
-        composable(Routes.ROOM) {
-            SeasonEditionTheme(season) {
-                RoomScreen(
-                    container = container,
-                    onBack = { navController.popBackStack() },
-                    onStartPlanning = { navController.navigate(Routes.PLANNING) },
-                )
-            }
-        }
-
-        composable(Routes.NOTIFICATIONS) {
-            SeasonEditionTheme(season) {
-                NotificationsScreen(
-                    container = container,
-                    onStartPlanning = { navController.navigate(Routes.PLANNING) },
-                    onBack = {
-                        homeRefreshTick++
-                        navController.popBackStack()
-                    },
-                )
-            }
-        }
-
-        composable(
-            route = Routes.PLANNING_ROUTE,
-            arguments = listOf(
-                navArgument("autostart") {
-                    type = NavType.BoolType
-                    defaultValue = true
-                },
-                editionArgument(),
-                navArgument(QUICK_PLAN_CITY) {
-                    type = NavType.StringType
-                    nullable = true
-                    defaultValue = null
-                },
-                navArgument(QUICK_PLAN_DAYS) {
-                    type = NavType.IntType
-                    defaultValue = 3
-                },
-            ),
-        ) { entry ->
-            val lockedSeason = entry.lockedSeason()
-            SeasonEditionTheme(lockedSeason ?: season) {
-                PlanningScreen(
-                    container = container,
-                    onBack = { navController.popBackStack() },
-                    onOpenCandidate = { group, candidateId ->
-                        navController.navigate(Routes.candidateDetail(group, candidateId, lockedSeason))
-                    },
-                    onSaved = { tripId ->
-                        homeRefreshTick++
-                        navController.navigate(Routes.tripDetail(tripId, lockedSeason)) {
-                            popUpTo(Routes.PLANNING_ROUTE) { inclusive = true }
+                            popUpTo(navController.graph.id) { inclusive = true }
                             launchSingleTop = true
                         }
                     },
                 )
             }
-        }
 
-        composable(Routes.CANDIDATE_DETAIL, arguments = listOf(editionArgument())) { entry ->
-            val group = entry.arguments?.getString("group").orEmpty()
-            val candidateId = entry.arguments?.getString("candidateId").orEmpty()
-            val viewModel: CandidateDetailViewModel = viewModel(
-                factory = viewModelFactory {
-                    initializer {
-                        CandidateDetailViewModel(
-                            container,
-                            createSavedStateHandle(),
-                            context.applicationContext,
-                            group,
-                            candidateId,
-                        )
+            composable(Routes.TRIPS) { tripsEntry ->
+                val owner = remember(tripsEntry) { navController.getBackStackEntry(Routes.HOME) }
+                SeasonEditionTheme(season) {
+                    TripsScreen(
+                        model = homeModel(owner, container),
+                        onOpenTrip = { navController.navigate(Routes.tripDetail(it, season)) },
+                        onStartPlanning = { navController.navigate(Routes.seasonalPlanning(season)) },
+                    )
+                }
+            }
+
+            composable(Routes.SEASON) {
+                SeasonDetailScreen(
+                    season = season,
+                    onStartPlanning = { preview -> navController.navigate(Routes.seasonalPlanning(preview)) },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+
+            composable(Routes.PROFILE) {
+                SeasonEditionTheme(season) {
+                    ProfileScreen(
+                        container = container,
+                        initialUser = currentUser,
+                        season = season,
+                        onSeasonChange = onSeasonChange,
+                        onOpenTrips = { selectTab(DockItem.Trips) },
+                        onOpenNotifications = { navController.navigate(Routes.NOTIFICATIONS) },
+                        onOpenRoom = { navController.navigate(Routes.ROOM) },
+                        onOpenCommunity = { selectTab(DockItem.Community) },
+                        onOpenGallery = { navController.navigate(Routes.GALLERY) },
+                        onLoggedOut = {
+                            navController.navigate(Routes.LOGIN) {
+                                popUpTo(navController.graph.id) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                        onBack = {
+                            navController.popBackStack()
+                        },
+                    )
+                }
+            }
+
+            composable(Routes.ROOM) {
+                SeasonEditionTheme(season) {
+                    RoomScreen(
+                        container = container,
+                        onBack = { navController.popBackStack() },
+                        onStartPlanning = { navController.navigate(Routes.PLANNING) },
+                    )
+                }
+            }
+
+            composable(Routes.NOTIFICATIONS) {
+                SeasonEditionTheme(season) {
+                    NotificationsScreen(
+                        container = container,
+                        onStartPlanning = { navController.navigate(Routes.PLANNING) },
+                        onBack = {
+                            navController.popBackStack()
+                        },
+                    )
+                }
+            }
+
+            composable(
+                route = Routes.PLANNING_ROUTE,
+                arguments = listOf(
+                    navArgument("autostart") {
+                        type = NavType.BoolType
+                        defaultValue = true
+                    },
+                    editionArgument(),
+                    navArgument(QUICK_PLAN_CITY) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
+                    navArgument(QUICK_PLAN_DAYS) {
+                        type = NavType.IntType
+                        defaultValue = 3
+                    },
+                ),
+            ) { entry ->
+                val lockedSeason = entry.lockedSeason()
+                SeasonEditionTheme(lockedSeason ?: season) {
+                    PlanningScreen(
+                        container = container,
+                        onBack = { navController.popBackStack() },
+                        onOpenCandidate = { group, candidateId ->
+                            navController.navigate(Routes.candidateDetail(group, candidateId, lockedSeason))
+                        },
+                        onSaved = { tripId ->
+                            navController.navigate(Routes.tripDetail(tripId, lockedSeason)) {
+                                popUpTo(Routes.PLANNING_ROUTE) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                    )
+                }
+            }
+
+            composable(Routes.CANDIDATE_DETAIL, arguments = listOf(editionArgument())) { entry ->
+                val group = entry.arguments?.getString("group").orEmpty()
+                val candidateId = entry.arguments?.getString("candidateId").orEmpty()
+                val viewModel: CandidateDetailViewModel = viewModel(
+                    factory = viewModelFactory {
+                        initializer {
+                            CandidateDetailViewModel(
+                                container,
+                                createSavedStateHandle(),
+                                context.applicationContext,
+                                group,
+                                candidateId,
+                            )
+                        }
+                    },
+                )
+                val state by viewModel.state.collectAsStateWithLifecycle()
+                val detail = state.detail
+                SeasonEditionTheme(entry.lockedSeason() ?: season) {
+                    when {
+                        detail != null ->
+                            CandidateDetailScreen(detail = detail, onBack = { navController.popBackStack() })
+                        state.loading ->
+                            LoadingScreen(text = stringResource(R.string.home_loading))
+                        else ->
+                            MissingDetailScreen(onBack = { navController.popBackStack() })
                     }
-                },
-            )
-            val state by viewModel.state.collectAsStateWithLifecycle()
-            val detail = state.detail
-            SeasonEditionTheme(entry.lockedSeason() ?: season) {
-                when {
-                    detail != null ->
-                        CandidateDetailScreen(detail = detail, onBack = { navController.popBackStack() })
-                    state.loading ->
-                        LoadingScreen(text = stringResource(R.string.home_loading))
-                    else ->
-                        MissingDetailScreen(onBack = { navController.popBackStack() })
+                }
+            }
+
+            composable(Routes.TRIP_DETAIL, arguments = listOf(editionArgument())) { entry ->
+                val tripId = entry.arguments?.getString("tripId").orEmpty()
+                val lockedSeason = entry.lockedSeason()
+                SeasonEditionTheme(lockedSeason ?: season) {
+                    TripDetailScreen(
+                        container = container,
+                        tripId = tripId,
+                        onReplanNode = { city, nodeName ->
+                            PlanningPrefill.set(city, nodeName)
+                            navController.navigate(Routes.seasonalPlanning(lockedSeason))
+                        },
+                        onOpenJourney = { navController.navigate(Routes.journey(tripId, lockedSeason)) },
+                        onOpenBudget = { navController.navigate(Routes.budget(tripId, lockedSeason)) },
+                        onDeleted = {
+                            navController.popBackStack()
+                        },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+
+            composable(Routes.COMMUNITY) {
+                SeasonEditionTheme(season) {
+                    CommunityScreen(
+                        onFeedVisible = { feedVisible = it },
+                        container = container,
+                        onUsePlan = { city, days -> navController.navigate(Routes.planningFromPost(city, days)) },
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+
+            composable(Routes.GALLERY) {
+                SeasonEditionTheme(season) {
+                    GalleryScreen(
+                        container = container,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+
+            composable(Routes.JOURNEY, arguments = listOf(editionArgument())) { entry ->
+                val tripId = entry.arguments?.getString("tripId").orEmpty()
+                val lockedSeason = entry.lockedSeason()
+                SeasonEditionTheme(lockedSeason ?: season) {
+                    JourneyScreen(
+                        container = container,
+                        tripId = tripId,
+                        onBack = { navController.popBackStack() },
+                    )
+                }
+            }
+
+            composable(Routes.BUDGET, arguments = listOf(editionArgument())) { entry ->
+                val tripId = entry.arguments?.getString("tripId").orEmpty()
+                val lockedSeason = entry.lockedSeason()
+                SeasonEditionTheme(lockedSeason ?: season) {
+                    BudgetScreen(
+                        container = container,
+                        tripId = tripId,
+                        onBack = { navController.popBackStack() },
+                    )
                 }
             }
         }
 
-        composable(Routes.TRIP_DETAIL, arguments = listOf(editionArgument())) { entry ->
-            val tripId = entry.arguments?.getString("tripId").orEmpty()
-            val lockedSeason = entry.lockedSeason()
-            SeasonEditionTheme(lockedSeason ?: season) {
-                TripDetailScreen(
-                    container = container,
-                    tripId = tripId,
-                    onReplanNode = { city, nodeName ->
-                        PlanningPrefill.set(city, nodeName)
-                        navController.navigate(Routes.seasonalPlanning(lockedSeason))
-                    },
-                    onOpenJourney = { navController.navigate(Routes.journey(tripId, lockedSeason)) },
-                    onOpenBudget = { navController.navigate(Routes.budget(tripId, lockedSeason)) },
-                    onDeleted = {
-                        homeRefreshTick++
-                        navController.popBackStack()
-                    },
-                    onBack = { navController.popBackStack() },
-                )
+        var warning by remember(currentUser?.id) { mutableStateOf(false) }
+        if (primary != null && entry != null) {
+            val owner = remember(entry) { navController.getBackStackEntry(Routes.HOME) }
+            val model = homeModel(owner, container)
+            val data by model.state.collectAsStateWithLifecycle()
+            LifecycleResumeEffect(entry, lifecycleOwner = entry!!) {
+                model.loadAlerts()
+                onPauseOrDispose { }
+            }
+            val hasWarning = data.alerts?.hasWarning == true
+            androidx.compose.runtime.SideEffect {
+                lastTab = primary
+                warning = hasWarning
             }
         }
-
-        composable(Routes.COMMUNITY) {
-            SeasonEditionTheme(season) {
-                CommunityScreen(
-                    container = container,
-                    onUsePlan = { city, days -> navController.navigate(Routes.planningFromPost(city, days)) },
-                    onBack = { navController.popBackStack() },
-                )
-            }
-        }
-
-        composable(Routes.GALLERY) {
-            SeasonEditionTheme(season) {
-                GalleryScreen(
-                    container = container,
-                    onBack = { navController.popBackStack() },
-                )
-            }
-        }
-
-        composable(Routes.JOURNEY, arguments = listOf(editionArgument())) { entry ->
-            val tripId = entry.arguments?.getString("tripId").orEmpty()
-            val lockedSeason = entry.lockedSeason()
-            SeasonEditionTheme(lockedSeason ?: season) {
-                JourneyScreen(
-                    container = container,
-                    tripId = tripId,
-                    onBack = { navController.popBackStack() },
-                )
-            }
-        }
-
-        composable(Routes.BUDGET, arguments = listOf(editionArgument())) { entry ->
-            val tripId = entry.arguments?.getString("tripId").orEmpty()
-            val lockedSeason = entry.lockedSeason()
-            SeasonEditionTheme(lockedSeason ?: season) {
-                BudgetScreen(
-                    container = container,
-                    tripId = tripId,
-                    onBack = { navController.popBackStack() },
-                )
-            }
+        AnimatedVisibility(
+            visible = primary != null && !keyboard && (primary != DockItem.Community || feedVisible),
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically(tween(220)) { it },
+            exit = slideOutVertically(tween(220)) { it },
+        ) {
+            SeasonalDock(dockSeason, primary ?: if (route == Routes.PLANNING_ROUTE) DockItem.Plan else lastTab,
+                warning, ::selectTab)
         }
     }
 
@@ -433,10 +508,18 @@ fun AppNavHost(
         if (!sessionExpired) return@LaunchedEffect
         sessionExpired = false
         navController.navigate(Routes.LOGIN) {
-            popUpTo(navController.graph.startDestinationId) { inclusive = true }
+            popUpTo(navController.graph.id) { inclusive = true }
             launchSingleTop = true
         }
     }
+}
+
+@Composable
+private fun homeModel(owner: NavBackStackEntry, container: AppContainer): HomeViewModel {
+    val context = LocalContext.current.applicationContext
+    return viewModel(viewModelStoreOwner = owner, factory = viewModelFactory {
+        initializer { HomeViewModel(container, context, container.authRepository.user) }
+    })
 }
 
 /** 详情页依赖进程内的路书快照；进程重建后快照丢失时给出明确出口。 */

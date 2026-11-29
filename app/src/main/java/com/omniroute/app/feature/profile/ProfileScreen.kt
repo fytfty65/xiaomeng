@@ -281,7 +281,7 @@ fun ProfileScreen(
                     onClick = { viewModel.requestLogout() },
                 )
 
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(com.omniroute.app.ui.DockContentPadding))
             }
         }
         CoverStatusShade()

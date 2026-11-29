@@ -946,4 +946,11 @@
     <string name="budget_predict_loading">正在估算参考预算…</string>
     <string name="budget_predict_unknown_city">目的地</string>
     <string name="budget_predict_failed">参考预算获取失败</string>
+    <string name="dock_home">首页</string>
+    <string name="dock_trips">行程</string>
+    <string name="dock_plan">规划</string>
+    <string name="dock_community">社区</string>
+    <string name="dock_profile">我的</string>
+    <string name="dock_warning">有未读风险预警</string>
+    <string name="trips_destination_count">%1$d 份路书  ·  %2$d 个目的地</string>
 </resources>
