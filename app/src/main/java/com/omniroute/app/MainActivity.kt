@@ -8,6 +8,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,6 +17,8 @@ import androidx.core.content.ContextCompat
 import com.omniroute.app.core.ui.theme.JourneySeason
 import com.omniroute.app.core.ui.theme.OmniRouteTheme
 import com.omniroute.app.ui.AppNavHost
+import com.omniroute.app.ui.OmniRouteSplash
+import com.omniroute.app.ui.SplashMarker
 
 class MainActivity : ComponentActivity() {
 
@@ -38,14 +41,26 @@ class MainActivity : ComponentActivity() {
                 season = season,
                 dynamicColor = container.settingsStore.isDynamicColorEnabled(),
             ) {
-                AppNavHost(
-                    container = container,
-                    season = season,
-                    onSeasonChange = { picked ->
-                        season = picked
-                        container.settingsStore.journeySeason = picked.key
-                    },
-                )
+                // 冷启动启动动画：遮罩覆盖在导航内容之上，App 在背后并行初始化。
+                var showSplash by remember { mutableStateOf(SplashMarker.shouldPlayThisProcess()) }
+                Box {
+                    AppNavHost(
+                        container = container,
+                        season = season,
+                        onSeasonChange = { picked ->
+                            season = picked
+                            container.settingsStore.journeySeason = picked.key
+                        },
+                    )
+                    if (showSplash) {
+                        OmniRouteSplash(
+                            onFinished = {
+                                SplashMarker.markProcessPlayed()
+                                showSplash = false
+                            },
+                        )
+                    }
+                }
             }
         }
     }

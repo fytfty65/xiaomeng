@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- OmniRoute 图标底座：极暗靛蓝矿物色 -->
+    <color name="ic_launcher_background">#161526</color>
+</resources>

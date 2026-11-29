@@ -18,6 +18,12 @@
     <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 
+# Room 生成的数据库实现类只通过 Class.getDeclaredConstructor() 反射创建，
+# R8 会裁掉其无参构造导致启动时 NoSuchMethodException（WorkDatabase_Impl.<init>）。
+-keep class androidx.room.RoomDatabase { <init>(); }
+-keep class androidx.work.impl.WorkDatabase_Impl { <init>(); }
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+
 # Retrofit / OkHttp 的可选依赖，未引入时避免告警。
 -dontwarn okhttp3.**
 -dontwarn okio.**

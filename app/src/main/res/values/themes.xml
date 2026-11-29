@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.OmniRoute" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@android:color/white</item>
+        <!-- 启动窗口用图标底座同色，避免系统启动图到 App 内动画之间闪白 -->
+        <item name="android:windowBackground">@color/ic_launcher_background</item>
     </style>
 </resources>

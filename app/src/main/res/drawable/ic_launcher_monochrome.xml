@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 主题图标（Monochrome）层：罗盘外环 + 山脊 + 金色路径剪影，供 Material You 取色。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- 罗盘外环 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M54,22 A32,32 0 1,1 53.9,22"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5" />
+
+    <!-- 远山与近山两层剪影 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M26,64 L40,44 L48,54 L56,45 L70,62 L70,66 L26,66 Z" />
+
+    <!-- 蜿蜒探索路径 -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34,74 C42,68 46,78 54,71 C62,64 66,70 74,58"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="4"
+        android:strokeLineCap="round" />
+</vector>
