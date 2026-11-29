@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
@@ -63,8 +64,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.omniroute.app.R
 import com.omniroute.app.core.planning.RouteNode
-import com.omniroute.app.feature.auth.Ink
-import com.omniroute.app.feature.auth.Muted
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -77,6 +76,8 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.tan
 
+internal val MapInk = Color(0xFF283731)
+internal val MapMuted = Color(0xFF525D57)
 private val MapBackdrop = Color(0xFFFDF7F0)
 
 /** 底图请求像素下的留白：底部要容纳图例与停靠点名称。按 640 宽定义，随请求宽度等比缩放。 */
@@ -105,7 +106,7 @@ fun dayColor(day: Int): Color = DayPalette[(max(1, day) - 1) % DayPalette.size]
  * 真实底图路线图：高德静态地图做底图，折线与停靠点由客户端绘制。
  *
  * <p>支持双指缩放、放大后单指平移、点击停靠点查看信息；底图加载失败时回退到
- * [RouteMapCanvas] 的矢量示意图，并明确标注「底图暂不可用」——不把空白或错误
+ * 同一套可交互的经纬度折线，并明确标注「底图暂不可用」——不把空白或错误
  * 响应当成地图。
  */
 @Composable
@@ -117,19 +118,42 @@ fun RouteMapView(
     loadBaseMap: suspend (center: String, zoom: Int, width: Int, height: Int) -> Bitmap?,
 ) {
     val located = nodes.filter { it.hasCoordinate() }
-    // Canvas 点位本身无法逐个暴露语义，给整张地图一份可读的路线摘要，供读屏按顺序朗读。
-    val summary = routeMapSummary(nodes)
-    if (located.size < 2) {
-        RouteMapCanvas(
-            nodes = nodes,
-            modifier = modifier,
-            highlightDay = highlightDay,
-            corner = corner,
-            contentDescription = summary,
-        )
-        return
+    val missing = nodes.size - located.size
+    if (nodes.isEmpty() || missing > 0) {
+        var showLocations by remember(nodes) { mutableStateOf(false) }
+        Column(modifier.clip(RoundedCornerShape(corner)).background(MapBackdrop)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(if (showLocations) R.string.map_located_title else R.string.map_sequence_title),
+                    Modifier.weight(1f), color = MapInk, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                )
+                if (located.isNotEmpty()) {
+                    TextButton(onClick = { showLocations = !showLocations }) {
+                        Text(stringResource(if (showLocations) R.string.map_sequence_title else R.string.map_located_title),
+                            color = MapInk)
+                    }
+                }
+            }
+            if (!showLocations) {
+                RouteSequence(nodes, missing)
+            } else {
+                GeographicRouteMap(located, Modifier.fillMaxSize(), highlightDay, 0.dp, loadBaseMap)
+            }
+        }
+    } else {
+        GeographicRouteMap(located, modifier, highlightDay, corner, loadBaseMap)
     }
+}
 
+@Composable
+private fun GeographicRouteMap(
+    located: List<RouteNode>,
+    modifier: Modifier,
+    highlightDay: Int?,
+    corner: Dp,
+    loadBaseMap: suspend (String, Int, Int, Int) -> Bitmap?,
+) {
+    val summary = routeMapSummary(located)
     BoxWithConstraints(
         modifier = modifier
             .clip(RoundedCornerShape(corner))
@@ -171,7 +195,7 @@ fun RouteMapView(
         // 视图缩放/平移只在同一路线内保持，重新规划后回到全览。
         var viewScale by remember(center) { mutableStateOf(1f) }
         var pan by remember(center) { mutableStateOf(Offset.Zero) }
-        var selectedKey by remember(nodes) { mutableStateOf<String?>(null) }
+        var selectedKey by remember(located) { mutableStateOf<String?>(null) }
 
         val boxCenter = Offset(boxWidth / 2f, boxHeight / 2f)
 
@@ -234,93 +258,83 @@ fun RouteMapView(
         }
 
         val base = bitmap
-        if (base == null) {
-            RouteMapCanvas(
-                nodes = nodes,
-                modifier = Modifier.fillMaxSize(),
-                highlightDay = highlightDay,
-                corner = 0.dp,
-                contentDescription = summary,
-            )
-        } else {
-            Canvas(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .semantics { contentDescription = summary }
-                    .focusable()
-                    .pointerInput(center, boxWidth, boxHeight) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            var transforming = false
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val pressed = event.changes.count { it.pressed }
-                                if (pressed == 0) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .semantics { contentDescription = summary }
+                .focusable()
+                .pointerInput(center, boxWidth, boxHeight) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var transforming = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressed = event.changes.count { it.pressed }
+                            if (pressed == 0) {
+                                break
+                            }
+                            // 未放大时把单指拖动让给父级滚动，避免地图吃掉整页滑动。
+                            if (pressed == 1 && viewScale <= 1.001f) {
+                                if (transforming) {
                                     break
                                 }
-                                // 未放大时把单指拖动让给父级滚动，避免地图吃掉整页滑动。
-                                if (pressed == 1 && viewScale <= 1.001f) {
-                                    if (transforming) {
-                                        break
-                                    }
-                                    continue
-                                }
-                                val zoomChange = event.calculateZoom()
-                                    .let { if (it.isFinite() && it > 0f) it else 1f }
-                                val panChange = event.calculatePan()
-                                val nextScale = (viewScale * zoomChange).coerceIn(1f, MaxViewScale)
-                                val applied = if (viewScale <= 0f) 1f else nextScale / viewScale
-                                val focus = event.calculateCentroid(useCurrent = true)
-                                pan = clampPan(
-                                    Offset(
-                                        (focus.x - boxCenter.x) * (1f - applied) + pan.x * applied + panChange.x,
-                                        (focus.y - boxCenter.y) * (1f - applied) + pan.y * applied + panChange.y,
-                                    ),
-                                    nextScale,
-                                )
-                                viewScale = nextScale
-                                transforming = true
-                                event.changes.forEach { it.consume() }
+                                continue
                             }
+                            val zoomChange = event.calculateZoom()
+                                .let { if (it.isFinite() && it > 0f) it else 1f }
+                            val panChange = event.calculatePan()
+                            val nextScale = (viewScale * zoomChange).coerceIn(1f, MaxViewScale)
+                            val applied = if (viewScale <= 0f) 1f else nextScale / viewScale
+                            val focus = event.calculateCentroid(useCurrent = true)
+                            pan = clampPan(
+                                Offset(
+                                    (focus.x - boxCenter.x) * (1f - applied) + pan.x * applied + panChange.x,
+                                    (focus.y - boxCenter.y) * (1f - applied) + pan.y * applied + panChange.y,
+                                ),
+                                nextScale,
+                            )
+                            viewScale = nextScale
+                            transforming = true
+                            event.changes.forEach { it.consume() }
                         }
                     }
-                    .pointerInput(nodes, center, boxWidth, boxHeight) {
-                        detectTapGestures { tap ->
-                            val threshold = 24.dp.toPx()
-                            var nearest: RouteNode? = null
-                            var nearestDistance = Float.MAX_VALUE
-                            located.forEach { node ->
-                                val distance = (projectOnScreen(node) - tap).getDistance()
-                                if (distance < nearestDistance) {
-                                    nearestDistance = distance
-                                    nearest = node
-                                }
-                            }
-                            selectedKey = if (nearestDistance <= threshold) nearest?.routeKey() else null
-                        }
-                    },
-            ) {
-                withTransform({
-                    translate(
-                        boxCenter.x * (1f - viewScale) + pan.x,
-                        boxCenter.y * (1f - viewScale) + pan.y,
-                    )
-                    scale(viewScale, viewScale, pivot = Offset.Zero)
-                }) {
-                    drawImage(
-                        image = base.asImageBitmap(),
-                        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                    )
-                    drawRouteOverlay(
-                        nodes = nodes,
-                        highlightDay = highlightDay,
-                        selectedKey = selectedKey,
-                        // 放大后名称会跟着底图一起放大并互相压住，只在全览时展示名称。
-                        showNames = viewScale < 1.3f,
-                        positions = markers,
-                        project = { node -> projectOnBase(node) },
-                    )
                 }
+                .pointerInput(located, center, boxWidth, boxHeight) {
+                    detectTapGestures { tap ->
+                        val threshold = 24.dp.toPx()
+                        var nearest: RouteNode? = null
+                        var nearestDistance = Float.MAX_VALUE
+                        located.forEach { node ->
+                            val distance = (projectOnScreen(node) - tap).getDistance()
+                            if (distance < nearestDistance) {
+                                nearestDistance = distance
+                                nearest = node
+                            }
+                        }
+                        selectedKey = if (nearestDistance <= threshold) nearest?.routeKey() else null
+                    }
+                },
+        ) {
+            withTransform({
+                translate(
+                    boxCenter.x * (1f - viewScale) + pan.x,
+                    boxCenter.y * (1f - viewScale) + pan.y,
+                )
+                scale(viewScale, viewScale, pivot = Offset.Zero)
+            }) {
+                if (base != null) {
+                    drawImage(image = base.asImageBitmap(),
+                        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+                }
+                drawRouteOverlay(
+                    nodes = located,
+                    highlightDay = highlightDay,
+                    selectedKey = selectedKey,
+                    // 放大后名称会跟着底图一起放大并互相压住，只在全览时展示名称。
+                    showNames = viewScale < 1.3f,
+                    positions = markers,
+                    project = { node -> projectOnBase(node) },
+                )
             }
         }
 
@@ -340,7 +354,7 @@ fun RouteMapView(
             Text(
                 text = stringResource(R.string.map_base_unavailable),
                 fontSize = 12.sp,
-                color = Muted,
+                color = MapMuted,
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(8.dp)
@@ -349,7 +363,7 @@ fun RouteMapView(
             )
         }
 
-        if (base != null) {
+        if (located.size > 1) {
             Column(
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
@@ -373,7 +387,7 @@ fun RouteMapView(
                     Icon(
                         imageVector = Icons.Filled.Refresh,
                         contentDescription = null,
-                        tint = Ink,
+                        tint = MapInk,
                         modifier = Modifier.size(14.dp),
                     )
                 }
@@ -399,7 +413,7 @@ fun RouteMapView(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                nodes.groupBy { it.day }.toSortedMap().forEach { (day, dayNodes) ->
+                located.groupBy { it.day }.toSortedMap().forEach { (day, dayNodes) ->
                     Surface(
                         shape = RoundedCornerShape(50),
                         color = Color.White.copy(alpha = 0.92f),
@@ -429,10 +443,10 @@ fun RouteMapView(
             }
         }
 
-        Text(
+        if (base != null) Text(
             text = stringResource(R.string.map_copyright),
             fontSize = 12.sp,
-            color = Muted.copy(alpha = 0.8f),
+            color = MapMuted.copy(alpha = 0.8f),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(6.dp),
@@ -484,7 +498,7 @@ private fun MapControlButton(text: String, description: String, onClick: () -> U
             text = text,
             fontSize = 15.sp,
             fontWeight = FontWeight.Bold,
-            color = Ink,
+            color = MapInk,
         )
     }
 }
@@ -564,14 +578,14 @@ private fun RoutePoiCard(
                     text = node.name,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Ink,
+                    color = MapInk,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = meta.joinToString(" · "),
                     fontSize = 12.sp,
-                    color = Muted,
+                    color = MapMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -579,7 +593,7 @@ private fun RoutePoiCard(
                     Text(
                         text = detail,
                         fontSize = 12.sp,
-                        color = Muted.copy(alpha = 0.85f),
+                        color = MapMuted.copy(alpha = 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -595,7 +609,7 @@ private fun RoutePoiCard(
                 Icon(
                     imageVector = Icons.Filled.Clear,
                     contentDescription = stringResource(R.string.map_close),
-                    tint = Muted,
+                    tint = MapMuted,
                     modifier = Modifier.size(14.dp),
                 )
             }

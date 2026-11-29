@@ -241,7 +241,7 @@ private fun ResultMapSection(
         Text(text = stringResource(R.string.plan_result_map_title), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Ink)
         Text(
             text = stringResource(
-                if (nodes.any { it.hasCoordinate() }) {
+                if (nodes.isNotEmpty() && nodes.all { it.hasCoordinate() }) {
                     R.string.plan_result_map_real
                 } else {
                     R.string.plan_result_map_placeholder

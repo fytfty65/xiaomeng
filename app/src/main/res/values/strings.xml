@@ -77,8 +77,8 @@
     <string name="plan_result_edit_route">编辑路线</string>
     <string name="plan_result_degraded">本次为降级兜底方案：部分动态数据不可用，价格为估算参考值。</string>
     <string name="plan_result_map_title">路线地图</string>
-    <string name="plan_result_map_real">真实底图 · 按天配色</string>
-    <string name="plan_result_map_placeholder">坐标缺失，仅作示意</string>
+    <string name="plan_result_map_real">站点连线 · 按天配色</string>
+    <string name="plan_result_map_placeholder">按行程顺序展示</string>
     <string name="plan_result_timeline_title">每日时间轴</string>
     <string name="plan_result_total_days">共 %1$d 天</string>
     <string name="plan_result_all_days">全部</string>
@@ -615,6 +615,11 @@
     <string name="plan_detail_back_to_result">返回结果页</string>
 
     <!-- 地图组件 -->
+    <string name="map_sequence_title">站点顺序</string>
+    <string name="map_located_title">已定位站点</string>
+    <string name="map_located">已定位</string>
+    <string name="map_no_stops">当天还没有安排站点</string>
+    <string name="map_missing_stops">%1$d 个站点缺少坐标，按行程顺序展示</string>
     <string name="map_base_unavailable">底图暂不可用，当前为示意图</string>
     <string name="map_overview">全览</string>
     <string name="map_zoom_in">放大地图</string>

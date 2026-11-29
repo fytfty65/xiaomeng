@@ -460,7 +460,7 @@ private fun CategoryChip(text: String, selected: Boolean, onClick: () -> Unit) {
         Text(
             text = text,
             fontSize = 12.sp,
-            color = if (selected) androidx.compose.ui.graphics.Color.White else Ink,
+            color = if (selected) LocalAppPalette.current.onBrand else Ink,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
         )
     }
@@ -480,7 +480,7 @@ private fun EditorTab(text: String, selected: Boolean, onClick: () -> Unit) {
             text = text,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (selected) androidx.compose.ui.graphics.Color.White else Muted,
+            color = if (selected) LocalAppPalette.current.onBrand else Muted,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
         )
     }

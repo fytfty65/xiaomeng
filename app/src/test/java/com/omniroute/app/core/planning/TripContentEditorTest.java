@@ -1,6 +1,7 @@
 package com.omniroute.app.core.planning;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -107,6 +108,45 @@ public class TripContentEditorTest {
 
         assertEquals(1, routes.size());
         assertEquals("豫园", routes.get(0).getAsJsonObject().get("name").getAsString());
+    }
+
+    @Test
+    public void editorAndDetailsReadTheSameLegacyStopAndCoordinates() {
+        String content = "{\"routes\":[],\"days\":[{\"routes\":{\"title\":\"北门\","
+                + "\"lnglat\":[119.43,32.42],\"source_label\":\"旧路书\"}}]}";
+        List<RouteNode> nodes = TripContentEditor.readNodes(content);
+        TripItinerary.Item item = TripItinerary.parse(content).getDays().get(0).getItems().get(0);
+        assertEquals(1, nodes.size());
+        assertEquals(item.getName(), nodes.get(0).getName());
+        assertTrue(item.hasCoordinate());
+        assertEquals(119.43, item.getLng(), 0.00001);
+        assertEquals(item.getLat(), nodes.get(0).getLat(), 0.00001);
+        String saved = TripContentEditor.apply(content, "扬州", nodes, null, 1);
+        JsonObject route = JsonParser.parseString(saved).getAsJsonObject().getAsJsonArray("routes").get(0).getAsJsonObject();
+        assertEquals("旧路书", route.get("source_label").getAsString());
+        assertEquals(1, TripContentEditor.readNodes(saved).size());
+    }
+
+    @Test
+    public void incompleteCoordinatesNeverCreateAnInventedLocation() {
+        String content = "{\"routes\":[{\"name\":\"甲\",\"lng\":119},{\"name\":\"乙\",\"lnglat\":[0,0]},"
+                + "{\"name\":\"丙\",\"lnglat\":\"NaN,32\"}]}";
+        for (TripItinerary.Item item : TripItinerary.parse(content).getDays().get(0).getItems()) {
+            assertFalse(item.hasCoordinate());
+        }
+        for (RouteNode node : TripContentEditor.readNodes(content)) assertFalse(node.hasCoordinate());
+    }
+
+    @Test
+    public void mirroredLegacyStopsKeepTheirCoordinatesAndDoNotDuplicateOnSave() {
+        String content = "{\"routes\":[{\"name\":\"西门\"},{\"name\":\"西门\"}],"
+                + "\"days\":[{\"routes\":[{\"title\":\"西门\",\"lnglat\":[119,32]},{\"name\":\"东门\"}]}]}";
+        List<RouteNode> nodes = TripContentEditor.readNodes(content);
+        assertEquals(3, nodes.size());
+        assertTrue(nodes.get(0).hasCoordinate());
+        assertFalse(nodes.get(1).hasCoordinate());
+        assertEquals(3, TripItinerary.parse(content).getDays().get(0).getItems().size());
+        assertEquals(3, TripContentEditor.readNodes(TripContentEditor.apply(content, "", nodes, null, 1)).size());
     }
 
     private static JsonObject findRoute(JsonObject root, String name) {

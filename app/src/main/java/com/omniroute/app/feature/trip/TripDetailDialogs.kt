@@ -160,7 +160,7 @@ internal fun TripItemActionSheet(
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = buildList {
-                        if (item.type.isNotBlank()) add(item.type)
+                        item.type?.takeIf { it.isNotBlank() }?.let { add(it) }
                         if (!item.time.isNullOrBlank()) add(item.time!!)
                         if (item.isEstimated) add(stringResource(R.string.trip_tag_estimated))
                         if (!item.observedAt.isNullOrBlank()) {

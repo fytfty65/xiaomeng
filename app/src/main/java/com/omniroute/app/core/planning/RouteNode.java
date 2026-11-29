@@ -375,7 +375,7 @@ public final class RouteNode {
             return null;
         }
         JsonObject obj = element.getAsJsonObject();
-        String name = firstNonEmpty(asString(obj, "location"), asString(obj, "name"));
+        String name = storedName(obj);
         if (name.isEmpty()) {
             return null;
         }
@@ -393,10 +393,7 @@ public final class RouteNode {
         }
 
         // 推演结果用 lnglat，保存后的 content 用顶层 lng/lat；两种都要能读回来。
-        double[] coordinate = parseCoordinate(obj.get("lnglat"));
-        if (coordinate == null) {
-            coordinate = parseLngLat(obj);
-        }
+        double[] coordinate = coordinateOf(obj);
         boolean hasCoordinate = coordinate != null;
         double lng = hasCoordinate ? coordinate[0] : 0;
         double lat = hasCoordinate ? coordinate[1] : 0;
@@ -433,20 +430,14 @@ public final class RouteNode {
                 asString(obj, "trust_message"));
     }
 
-    /** content 里的顶层 lng / lat 数值字段。 */
-    private static double[] parseLngLat(JsonObject obj) {
-        double lng = asDouble(obj.get("lng"));
-        double lat = asDouble(obj.get("lat"));
-        if (Double.isNaN(lng) || Double.isNaN(lat)) {
-            return null;
-        }
-        if (lng <= -180 || lng >= 180 || lat <= -90 || lat >= 90) {
-            return null;
-        }
-        if (lng == 0 && lat == 0) {
-            return null;
-        }
-        return new double[]{lng, lat};
+    static String storedName(JsonObject obj) {
+        return firstNonEmpty(asString(obj, "name"),
+                firstNonEmpty(asString(obj, "title"), asString(obj, "location")));
+    }
+
+    static double[] coordinateOf(JsonObject obj) {
+        double[] coordinate = parseCoordinate(obj.get("lnglat"));
+        return coordinate != null ? coordinate : parseCoordinate(obj);
     }
 
     /** 支持 [lng,lat] / "lng,lat" / {lng,lat}；非法坐标视为缺失而不是 0,0。 */
@@ -480,7 +471,7 @@ public final class RouteNode {
             lng = asDouble(new JsonPrimitive(parts[0].trim()));
             lat = asDouble(new JsonPrimitive(parts[1].trim()));
         }
-        if (Double.isNaN(lng) || Double.isNaN(lat)) {
+        if (!Double.isFinite(lng) || !Double.isFinite(lat) || (lng == 0 && lat == 0)) {
             return null;
         }
         if (lng <= -180 || lng >= 180 || lat <= -90 || lat >= 90) {

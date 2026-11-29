@@ -50,24 +50,11 @@ public final class TripItinerary {
         String city = text(root, "city");
 
         Map<Integer, List<Item>> byDay = new LinkedHashMap<>();
-        int declaredDays = 0;
         JsonArray dayArray = array(root, "days");
-        if (dayArray != null) {
-            for (JsonElement element : dayArray) {
-                declaredDays++;
-                int number = declaredDays;
-                if (element != null && element.isJsonObject()) {
-                    JsonObject dayObject = element.getAsJsonObject();
-                    int own = integer(dayObject, "day");
-                    if (own > 0) {
-                        number = own;
-                    }
-                    collectRoutes(dayObject, number, byDay);
-                }
-            }
+        int declaredDays = dayArray == null ? 0 : dayArray.size();
+        for (TripContentEditor.Stored stop : TripContentEditor.collectStored(root)) {
+            addRoute(stop.json, stop.fallbackDay, byDay);
         }
-
-        collectRoutes(root, 1, byDay);
 
         int totalDays = declaredDays;
         for (Integer number : byDay.keySet()) {
@@ -96,34 +83,20 @@ public final class TripItinerary {
         return new TripItinerary(null, null, new ArrayList<>(days));
     }
 
-    /** routes 可能是数组，也可能是单个对象；统一按天归档，保持原始顺序。 */
-    private static void collectRoutes(JsonObject source, int fallbackDay, Map<Integer, List<Item>> byDay) {
-        JsonElement routes = source == null ? null : source.get("routes");
-        if (routes == null) {
-            return;
-        }
-        if (routes.isJsonArray()) {
-            for (JsonElement element : routes.getAsJsonArray()) {
-                addRoute(element, fallbackDay, byDay);
-            }
-        } else if (routes.isJsonObject()) {
-            addRoute(routes, fallbackDay, byDay);
-        }
-    }
-
     private static void addRoute(JsonElement element, int fallbackDay, Map<Integer, List<Item>> byDay) {
         if (element == null || !element.isJsonObject()) {
             return;
         }
         JsonObject route = element.getAsJsonObject();
-        String name = firstText(route, "name", "title", "location");
-        if (name == null) {
+        String name = RouteNode.storedName(route);
+        if (name.isEmpty()) {
             return;
         }
         int day = integer(route, "day");
         if (day < 1) {
             day = fallbackDay;
         }
+        double[] coordinate = RouteNode.coordinateOf(route);
         Item item = new Item(
                 name,
                 text(route, "type"),
@@ -134,8 +107,8 @@ public final class TripItinerary {
                 text(route, "time"),
                 firstText(route, "desc", "note"),
                 text(route, "address"),
-                decimal(route, "lng"),
-                decimal(route, "lat"),
+                coordinate == null ? 0 : coordinate[0],
+                coordinate == null ? 0 : coordinate[1],
                 text(route, "trust_label"),
                 text(route, "observed_at"));
         List<Item> items = byDay.get(day);
@@ -216,18 +189,6 @@ public final class TripItinerary {
         }
     }
 
-    private static double decimal(JsonObject source, String key) {
-        JsonElement element = source.get(key);
-        if (element == null || !element.isJsonPrimitive()) {
-            return 0;
-        }
-        try {
-            return element.getAsDouble();
-        } catch (NumberFormatException | UnsupportedOperationException ignored) {
-            return 0;
-        }
-    }
-
     /** 一天的日程。 */
     public static final class Day {
 
@@ -298,6 +259,7 @@ public final class TripItinerary {
             return name;
         }
 
+        @androidx.annotation.Nullable
         public String getType() {
             return type;
         }

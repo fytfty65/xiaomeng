@@ -177,39 +177,52 @@ public final class TripContentEditor {
         }
     }
 
-    private static List<Stored> collectStored(JsonObject root) {
-        List<Stored> list = new ArrayList<>();
-        JsonArray rootRoutes = array(root, "routes");
-        if (rootRoutes != null) {
-            for (JsonElement element : rootRoutes) {
-                if (element != null && element.isJsonObject()) {
-                    list.add(new Stored(element.getAsJsonObject(), 1));
-                }
-            }
-            return list;
-        }
+    static List<Stored> collectStored(JsonObject root) {
+        List<Stored> top = new ArrayList<>();
+        appendRoutes(top, root.get("routes"), 1);
         JsonArray days = array(root, "days");
-        if (days == null) {
-            return list;
-        }
+        if (days == null) return top;
+        List<Stored> nested = new ArrayList<>();
         for (int index = 0; index < days.size(); index++) {
             JsonElement element = days.get(index);
-            if (element == null || !element.isJsonObject()) {
-                continue;
-            }
+            if (!element.isJsonObject()) continue;
             JsonObject day = element.getAsJsonObject();
-            int number = integer(day, "day", index + 1);
-            JsonArray routes = array(day, "routes");
-            if (routes == null) {
-                continue;
-            }
-            for (JsonElement route : routes) {
-                if (route != null && route.isJsonObject()) {
-                    list.add(new Stored(route.getAsJsonObject(), number));
+            appendRoutes(nested, day.get("routes"), integer(day, "day", index + 1));
+        }
+        if (top.isEmpty()) return nested;
+        if (nested.isEmpty()) return top;
+
+        // Some Web exports mirror stops under both routes and days. Match each occurrence
+        // once: repeated visits on the same day still belong to the user's itinerary.
+        Map<List<String>, Deque<JsonObject>> byStop = new LinkedHashMap<>();
+        for (Stored stop : top) {
+            byStop.computeIfAbsent(stop.identity(), unused -> new ArrayDeque<>()).add(stop.json);
+        }
+        for (Stored stop : nested) {
+            Deque<JsonObject> matches = byStop.get(stop.identity());
+            JsonObject primary = matches == null ? null : matches.pollFirst();
+            if (primary == null) {
+                top.add(stop);
+            } else {
+                for (Map.Entry<String, JsonElement> field : stop.json.entrySet()) {
+                    if (!primary.has(field.getKey()) || primary.get(field.getKey()).isJsonNull()) {
+                        primary.add(field.getKey(), field.getValue());
+                    }
                 }
             }
         }
-        return list;
+        return top;
+    }
+
+    private static void appendRoutes(List<Stored> list, JsonElement value, int day) {
+        if (value == null) return;
+        if (value.isJsonObject()) {
+            list.add(new Stored(value.getAsJsonObject(), day));
+        } else if (value.isJsonArray()) {
+            for (JsonElement route : value.getAsJsonArray()) {
+                if (route.isJsonObject()) list.add(new Stored(route.getAsJsonObject(), day));
+            }
+        }
     }
 
     private static JsonObject object(String content) {
@@ -268,11 +281,7 @@ public final class TripContentEditor {
     }
 
     private static String nameOf(JsonObject route) {
-        String name = text(route, "location");
-        if (name == null) {
-            name = text(route, "name");
-        }
-        return name == null ? "" : name;
+        return RouteNode.storedName(route);
     }
 
     private static String text(JsonObject source, String key) {
@@ -312,9 +321,15 @@ public final class TripContentEditor {
         return element != null && element.isJsonArray() ? element.getAsJsonArray() : null;
     }
 
-    private static final class Stored {
+    static final class Stored {
         final JsonObject json;
         final int fallbackDay;
+
+        List<String> identity() {
+            int day = integer(json, "day", fallbackDay);
+            return java.util.Arrays.asList(String.valueOf(day > 0 ? day : fallbackDay),
+                    nameOf(json), textOrEmpty(json, "time"));
+        }
 
         Stored(JsonObject json, int fallbackDay) {
             this.json = json;
