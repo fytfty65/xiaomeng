@@ -6,6 +6,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
 
+internal val LocalLaunchOverlayVisible = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 @Composable
 internal fun SystemBarIcons(darkIcons: Boolean, darkNavigationIcons: Boolean = darkIcons) {
     val view = LocalView.current
@@ -13,12 +15,13 @@ internal fun SystemBarIcons(darkIcons: Boolean, darkNavigationIcons: Boolean = d
     val window = (view.context as? Activity)?.window ?: return
 
     // Animated navigation keeps both screens composed for a moment.
-    LifecycleResumeEffect(window, darkIcons, darkNavigationIcons) {
+    val launchVisible = LocalLaunchOverlayVisible.current
+    LifecycleResumeEffect(window, darkIcons && !launchVisible, darkNavigationIcons && !launchVisible) {
         val controller = WindowCompat.getInsetsController(window, view)
         val previousStatus = controller.isAppearanceLightStatusBars
         val previousNavigation = controller.isAppearanceLightNavigationBars
-        controller.isAppearanceLightStatusBars = darkIcons
-        controller.isAppearanceLightNavigationBars = darkNavigationIcons
+        controller.isAppearanceLightStatusBars = darkIcons && !launchVisible
+        controller.isAppearanceLightNavigationBars = darkNavigationIcons && !launchVisible
         onPauseOrDispose {
             controller.isAppearanceLightStatusBars = previousStatus
             controller.isAppearanceLightNavigationBars = previousNavigation

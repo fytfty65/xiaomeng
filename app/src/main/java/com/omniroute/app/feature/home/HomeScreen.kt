@@ -1,6 +1,7 @@
 package com.omniroute.app.feature.home
 
 import com.omniroute.app.ui.DockContentPadding
+import com.omniroute.app.ui.launchIsland
 import android.animation.ValueAnimator
 import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.platform.LocalDensity
@@ -123,7 +124,7 @@ internal fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().launchIsland(820),
                 contentAlignment = Alignment.Center,
             ) {
                 TopBrandBar(
@@ -145,7 +146,7 @@ internal fun HomeScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.fillMaxSize().wheelScroll(listState),
                 ) {
-                    item(key = "welcome") { WelcomeHeadline(listOfNotNull(greeting, state.user?.displayName?.takeIf { it.isNotBlank() }).joinToString("，")) }
+                    item(key = "welcome") { Box(Modifier.launchIsland(820)) { WelcomeHeadline(listOfNotNull(greeting, state.user?.displayName?.takeIf { it.isNotBlank() }).joinToString("，")) } }
 
                     state.profileError?.let { error ->
                         item(key = "profile_error") {
@@ -175,12 +176,12 @@ internal fun HomeScreen(
                     }
 
                     item(key = "quick_entries") {
-                        QuickEntriesRow(
+                        Box(Modifier.launchIsland(910)) { QuickEntriesRow(
                             alerts = state.alerts,
                             alertsUnavailable = state.alertsUnavailable,
                             onOpenRoom = { enter(onOpenRoom) },
                             onOpenNotifications = { enter(onOpenNotifications) },
-                        )
+                        ) }
                     }
 
                     item(key = "trips_header") {
@@ -203,7 +204,7 @@ internal fun HomeScreen(
                     }
 
                     items(state.trips, key = { it.id ?: it.hashCode() }) { trip ->
-                        ModernTripCard(trip = trip, onClick = { enter { onOpenTrip(trip.id.orEmpty()) } })
+                        Box(Modifier.launchIsland(955)) { ModernTripCard(trip = trip, onClick = { enter { onOpenTrip(trip.id.orEmpty()) } }) }
                     }
                 }
             }

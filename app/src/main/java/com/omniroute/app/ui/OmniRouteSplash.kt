@@ -1,138 +1,249 @@
 package com.omniroute.app.ui
 
-import android.content.Context
-import android.view.ViewTreeObserver
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
+import android.graphics.*
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.composed
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import com.omniroute.app.BuildConfig
 import com.omniroute.app.R
+import com.omniroute.app.core.ui.theme.JourneySeason
+import kotlin.math.*
 
-/**
- * 冷启动启动动画（一镜入画精简实现）。
- *
- * - 首次安装或版本升级后：完整版 1200ms，徽章放大 → 旋转淡出 → 全屏渐隐露出首页。
- * - 日常冷启动：精简版 520ms，只保留徽章放大与淡出，不拖慢启动。
- *
- * 播放结束后通过 [onFinished] 通知调用方移除遮罩；同一进程内只播一次（由调用方保证）。
- */
-@Composable
-fun OmniRouteSplash(onFinished: () -> Unit) {
-    val context = LocalContext.current
-    // 在首帧一次性决定用完整版还是精简版，并把「本次是完整版」记下来，播完再落盘。
-    val full = remember { SplashMarker.shouldPlayFull(context) }
-    val durationMs = if (full) 1200 else 520
+internal object SplashMarker {
+    private var claimed = false
+    fun claim(): Boolean = (!claimed).also { claimed = true }
+}
 
-    val progress = remember { Animatable(0f) }
+internal val LocalLaunchTime = staticCompositionLocalOf<() -> Float> { { 1100f } }
 
-    // 系统启动窗口（Android 12+ SplashScreen）收起前窗口没有焦点，
-    // 此时若开始计时，动画会在系统启动图后面偷偷播完。等窗口真正可见再启动。
-    val view = LocalView.current
-    var hasWindowFocus by remember { mutableStateOf(view.hasWindowFocus()) }
-    DisposableEffect(view) {
-        val listener = ViewTreeObserver.OnWindowFocusChangeListener { hasWindowFocus = it }
-        view.viewTreeObserver.addOnWindowFocusChangeListener(listener)
-        onDispose { view.viewTreeObserver.removeOnWindowFocusChangeListener(listener) }
-    }
-
-    LaunchedEffect(hasWindowFocus) {
-        if (!hasWindowFocus) return@LaunchedEffect
-        progress.animateTo(1f, tween(durationMillis = durationMs, easing = LinearEasing))
-        if (full) SplashMarker.recordFullPlayed(context)
-        onFinished()
-    }
-
-    val p = progress.value
-    val maxScale = if (full) 0.25f else 0.16f
-    val maxRotation = if (full) 15f else 8f
-
-    val scale = 1f + maxScale * smooth(slice(p, 0f, 0.38f))
-    val rotation = maxRotation * smooth(slice(p, 0.30f, 0.85f))
-    val badgeAlpha = 1f - smooth(slice(p, 0.62f, 1f))
-    val veilAlpha = 1f - smooth(slice(p, 0.80f, 1f))
-
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        // 与图标底座同色的径向渐变暗幕，衔接系统启动画面，避免白屏闪一下。
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .alpha(veilAlpha)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(Color(0xFF1D2238), Color(0xFF161526), Color(0xFF0E1420)),
-                    ),
-                ),
-        )
-        Image(
-            painter = painterResource(R.drawable.splash_medallion),
-            contentDescription = null,
-            modifier = Modifier
-                .size(300.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    rotationZ = rotation
-                    alpha = badgeAlpha
-                },
-        )
+internal fun Modifier.launchIsland(start: Int): Modifier = composed {
+    val elapsed = LocalLaunchTime.current
+    graphicsLayer {
+        val p = phase(elapsed(), start, start + 145)
+        alpha = p
+        translationY = 16.dp.toPx() * (1f - p)
     }
 }
 
-/** 把全局进度 [p] 映射到 [start]..[end] 区间内的 0..1 子进度。 */
-private fun slice(p: Float, start: Float, end: Float): Float =
-    ((p - start) / (end - start)).coerceIn(0f, 1f)
+private fun phase(t: Float, start: Int, end: Int): Float {
+    val x = ((t - start) / (end - start)).coerceIn(0f, 1f)
+    return x * x * (3f - 2f * x)
+}
 
-/** smoothstep，避免线性插值的生硬感。 */
-private fun smooth(t: Float): Float = t * t * (3f - 2f * t)
+private enum class Edition(val caption: String, val tint: Int, val x: Float, val y: Float, val radius: Float) {
+    Spring("SPRING  ·  觅花而行", 0xffffbdcd.toInt(), 118f, 127f, 77f),
+    Summer("SUMMER  ·  逐浪而行", 0xff8ce8eb.toInt(), 107f, 274f, 67f),
+    Autumn("AUTUMN  ·  拾叶而行", 0xffffb16b.toInt(), 277f, 294f, 60f),
+    Winter("WINTER  ·  寻雪而行", 0xffcadaff.toInt(), 246f, 115f, 40f),
+}
 
-/**
- * 冷启动动画的进程级与安装级状态：
- * - 进程级：同一个进程（一次冷启动）只播一次，切后台回来不重播；
- * - 安装级：记录已播过完整版的版本号，首次安装/版本升级才播完整版。
- */
-internal object SplashMarker {
+@Composable
+internal fun OmniRouteSplash(season: JourneySeason, simple: Boolean, handoff: Boolean, iconBounds: RectF?,
+                             elapsed: MutableFloatState, onFinished: () -> Unit) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val art = remember { CompassArt(BitmapFactory.decodeResource(context.resources, R.drawable.splash_compass)) }
+    val finish by rememberUpdatedState(onFinished)
+    LaunchedEffect(handoff) {
+        if (!handoff) return@LaunchedEffect
+        val start = withFrameNanos { it }
+        val duration = if (simple) 220f else 1100f
+        do {
+            val time = withFrameNanos { (it - start) / 1_000_000f }
+            elapsed.floatValue = min(time, duration)
+        } while (time < duration)
+        finish()
+    }
+    Canvas(Modifier.fillMaxSize().graphicsLayer {
+        compositingStrategy = if (!simple && elapsed.floatValue >= 695f)
+            CompositingStrategy.Offscreen else CompositingStrategy.Auto
+        if (simple) alpha = 1f - phase(elapsed.floatValue, 0, 220)
+    }.pointerInput(Unit) { awaitPointerEventScope {
+        while (true) awaitPointerEvent().changes.forEach { it.consume() }
+    } }) {
+        val entry = when (season) {
+            JourneySeason.Spring -> Edition.Spring
+            JourneySeason.Summer -> Edition.Summer
+            JourneySeason.Autumn -> Edition.Autumn
+            JourneySeason.Winter -> Edition.Winter
+        }
+        art.draw(drawContext.canvas.nativeCanvas, size.width, size.height, density.density,
+            iconBounds, entry, if (simple) 0f else elapsed.floatValue)
+    }
+}
 
-    private const val PREFS = "omniroute_splash"
-    private const val KEY_FULL_VERSION = "full_played_version"
+/** All paths use the 400-unit registration grid of the original compass artwork. */
+private class CompassArt(private val master: Bitmap) {
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val plate = RectF(0f, 0f, 400f, 400f)
+    private val dial = RectF(46f, 49f, 354f, 362f)
+    private val bezel = Path().apply {
+        fillType = Path.FillType.EVEN_ODD
+        addOval(dial, Path.Direction.CW)
+        addOval(RectF(56f, 59f, 344f, 352f), Path.Direction.CW)
+    }
+    private val star = Path().apply {
+        moveTo(0f,-1f); quadTo(.12f,-.15f,.76f,0f); quadTo(.15f,.1f,0f,1f)
+        quadTo(-.12f,.12f,-.76f,0f); quadTo(-.12f,-.14f,0f,-1f); close()
+    }
+    private val ribbon = PathMeasure(Path().apply {
+        moveTo(147f,301f)
+        cubicTo(133f,273f,177f,279f,190f,263f)
+        cubicTo(209f,238f,259f,259f,270f,223f)
+        cubicTo(276f,202f,316f,197f,284f,186f)
+        cubicTo(243f,179f,317f,163f,308f,151f)
+        cubicTo(301f,141f,259f,150f,280f,132f)
+        cubicTo(293f,122f,321f,121f,328f,106f)
+        quadTo(330f,100f,338f,94f)
+    }, false)
+    private val segment = Path()
+    private val tip = FloatArray(2)
+    private val eraser = PorterDuffXfermode(PorterDuff.Mode.DST_OUT)
+    private val featherMask = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+    private val gradient = RadialGradient(0f, 0f, 1f, Color.WHITE, Color.TRANSPARENT, Shader.TileMode.CLAMP)
+    private val halo = RadialGradient(0f, 0f, 1f,
+        intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, 0x85ffedc7.toInt(), Color.TRANSPARENT),
+        floatArrayOf(0f, .77f, .87f, 1f), Shader.TileMode.CLAMP)
+    private val hole = RadialGradient(0f,0f,1f, intArrayOf(Color.WHITE,Color.WHITE,Color.TRANSPARENT),
+        floatArrayOf(0f,.82f,1f),Shader.TileMode.CLAMP)
+    private val display = Typeface.create("serif",Typeface.NORMAL)
+    private val serif = Typeface.create("serif",Typeface.NORMAL)
 
-    /** 本次进程是否已经播过启动动画（切后台回来、旋转屏幕都不重播）。 */
-    private var playedThisProcess = false
-
-    fun shouldPlayThisProcess(): Boolean = !playedThisProcess
-
-    fun markProcessPlayed() {
-        playedThisProcess = true
+    private fun paint(color: Int, opacity: Float = 1f) = ink.apply {
+        shader = null; xfermode = null; colorFilter = null; style = Paint.Style.FILL
+        this.color = color; alpha = (255 * opacity.coerceIn(0f,1f)).roundToInt()
     }
 
-    fun shouldPlayFull(context: Context): Boolean =
-        prefs(context).getString(KEY_FULL_VERSION, null) != BuildConfig.VERSION_NAME
-
-    fun recordFullPlayed(context: Context) {
-        prefs(context).edit().putString(KEY_FULL_VERSION, BuildConfig.VERSION_NAME).apply()
+    private fun glow(c: Canvas,x: Float,y: Float,r: Float,color: Int,opacity: Float) {
+        if (r <= 0f || opacity <= 0f) return
+        c.save(); c.translate(x,y); c.scale(r,r)
+        val p = paint(Color.WHITE,opacity)
+        p.shader = gradient
+        p.colorFilter = PorterDuffColorFilter(color,PorterDuff.Mode.SRC_IN)
+        c.drawCircle(0f,0f,1f,p); c.restore()
     }
 
-    private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    fun draw(c: Canvas,w: Float,h: Float,dp: Float,bounds: RectF?,season: Edition,t: Float) {
+        val wake = phase(t,80,440)
+        val depart = phase(t,700,1000)
+        val initialSide = 288f * dp * .62f
+        val side = initialSide + (min(w * .83f,320f * dp) - initialSide) * wake
+        val scale = side / 400f * (1f + .28f * depart)
+        val cx = (bounds?.centerX() ?: w/2) * (1-wake) + w/2 * wake
+        val cy = (bounds?.centerY() ?: h/2) * (1-wake) + (h*.46f) * wake
+        val originX = cx + 25f * side/400f
+        val originY = cy + 31f * side/400f
+        c.drawColor(0xff061830.toInt())
+        c.save()
+        c.translate(originX,originY); c.scale(scale,scale); c.translate(-225f,-231f)
+        // Fade the case independently, then rotate only the annulus of engraved ticks.
+        val fade = 1f - depart
+        c.drawBitmap(master,null,plate,paint(Color.WHITE,(1-wake)*fade))
+        c.save()
+        c.clipPath(dialClip)
+        c.drawBitmap(master,null,plate,paint(Color.WHITE,fade))
+        c.restore()
+        c.save(); c.clipPath(bezel)
+        c.rotate(-12f * sin(wake * PI).toFloat(),200f,205f)
+        c.drawBitmap(master,null,plate,paint(Color.WHITE,fade)); c.restore()
+        if (wake > 0f && fade > 0f) {
+            val shine = paint(0xfffff0bf.toInt(), sin(wake * PI).toFloat() * fade)
+            shine.style = Paint.Style.STROKE
+            shine.strokeWidth = 1.4f
+            c.drawArc(dial, 205f + 95f * wake, 25f, false, shine)
+        }
+        for (q in Edition.entries) {
+            if (q != season) glow(c,q.x,q.y,q.radius*1.25f,0xff061830.toInt(),.90f*wake*fade)
+        }
+        if (wake > 0f && fade > 0f) {
+            // Magnify the seasonal engraving inside a feathered mask; the rim stays registered.
+            val r = season.radius
+            c.save()
+            c.clipPath(dialClip)
+            c.translate(season.x, season.y)
+            c.clipRect(-r, -r, r, r)
+            c.saveLayer(-r, -r, r, r, null)
+            c.save()
+            val lift = 1f + .12f * wake
+            c.scale(lift, lift)
+            c.translate(-season.x, -season.y)
+            c.drawBitmap(master, null, plate, paint(Color.WHITE, fade))
+            c.restore()
+            c.scale(r, r)
+            val mask = paint(Color.WHITE)
+            mask.shader = hole
+            mask.xfermode = featherMask
+            c.drawRect(-1f, -1f, 1f, 1f, mask)
+            c.restore()
+            c.restore()
+        }
+        glow(c,season.x,season.y,season.radius*1.45f,season.tint,.64f*wake*fade)
+        val lamp = phase(t,300,500)*fade
+        glow(c,225f,231f,28f,0xffffbd58.toInt(),lamp)
+        glow(c,225f,231f,6f,Color.WHITE,lamp)
+        val path = phase(t,310,680)
+        if (path > 0 && fade > 0) {
+            segment.reset(); ribbon.getSegment(0f,ribbon.length*path,segment,true)
+            val p = paint(0xffffebab.toInt(),fade)
+            p.style = Paint.Style.STROKE; p.strokeWidth = 3.2f; p.strokeCap = Paint.Cap.ROUND
+            c.drawPath(segment,p); ribbon.getPosTan(ribbon.length*path,tip,null)
+            glow(c,tip[0],tip[1],17f,0xffffcd7b.toInt(),fade)
+            c.save(); c.translate(tip[0],tip[1]); c.scale(10f,10f); c.drawPath(star,paint(Color.WHITE,fade)); c.restore()
+        }
+        particles(c,season,t,fade)
+        c.restore()
+        val brand = phase(t,345,520)*(1-phase(t,685,845))
+        val by = cy + side*.49f + 30f*dp + (1-brand)*6*dp
+        if (brand > 0) {
+            val p = paint(Color.WHITE,brand)
+            p.typeface = display; p.textSize = 23f*dp; p.textAlign = Paint.Align.LEFT
+            val word = "OMNIROUTE"; val spacing = 3.6f*dp
+            var x = (w-p.measureText(word)-spacing*(word.length-1))/2
+            for (i in word.indices) { c.drawText(word,i,i+1,x,by,p); x += p.measureText(word,i,i+1)+spacing }
+            paint(season.tint,phase(t,405,570)*(1-phase(t,685,845)))
+            p.typeface = serif; p.textSize = 13f*dp; p.textAlign = Paint.Align.CENTER
+            c.drawText(season.caption,w/2,by+25f*dp,p)
+        }
+        val reveal = phase(t,695,1050)
+        if (reveal > 0) {
+            val r = hypot(max(originX,w-originX),max(originY,h-originY))*1.24f*reveal
+            c.save(); c.translate(originX,originY); c.scale(r,r)
+            val rim = paint(Color.WHITE, (1f - reveal) * .85f)
+            rim.shader = halo
+            c.drawCircle(0f, 0f, 1f, rim)
+            val p = paint(Color.WHITE); p.shader = hole; p.xfermode = eraser
+            c.drawCircle(0f,0f,1f,p); c.restore()
+        }
+    }
+
+    private val dialClip = Path().apply { addOval(dial,Path.Direction.CW) }
+
+    private fun particles(c: Canvas,q: Edition,t: Float,fade: Float) {
+        val direction = if (q.x < 200) -1 else 1
+        repeat(6) { i ->
+            val p = phase(t,140+i*35,690+i*16)
+            if (p > 0 && p < 1) {
+                val x = q.x + direction*(18+i*6+70*p) + sin(p*5+i)*9
+                val y = q.y - 52 + i*13 + (if(q == Edition.Summer) -58 else 32)*p
+                val a = sin(PI*p).toFloat()*fade
+                c.save(); c.translate(x,y); c.rotate(i*43+p*70)
+                when(q) {
+                    Edition.Spring -> c.drawOval(-3.7f,-1.8f,3.7f,1.8f,paint(q.tint,a))
+                    Edition.Summer -> c.drawCircle(0f,0f,2.2f,paint(q.tint,a))
+                    Edition.Autumn -> c.drawPath(leaf,paint(q.tint,a))
+                    Edition.Winter -> { c.scale(3f,3f); c.drawPath(star,paint(q.tint,a)) }
+                }
+                c.restore()
+            }
+        }
+    }
+    private val leaf = Path().apply { moveTo(-4f,2f); quadTo(-3f,-4f,5f,-2f); quadTo(3f,3f,-4f,2f); close() }
 }

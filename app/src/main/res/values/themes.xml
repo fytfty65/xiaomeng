@@ -2,6 +2,12 @@
 <resources>
     <style name="Theme.OmniRoute" parent="android:Theme.Material.Light.NoActionBar">
         <!-- 启动窗口用图标底座同色，避免系统启动图到 App 内动画之间闪白 -->
-        <item name="android:windowBackground">@color/ic_launcher_background</item>
+        <item name="android:windowBackground">@color/launch_sea</item>
+    </style>
+    <color name="launch_sea">#061830</color>
+    <style name="Theme.OmniRoute.Launch" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/launch_sea</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_system_compass</item>
+        <item name="postSplashScreenTheme">@style/Theme.OmniRoute</item>
     </style>
 </resources>

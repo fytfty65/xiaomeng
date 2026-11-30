@@ -1,5 +1,6 @@
 package com.omniroute.app.feature.home
 
+import com.omniroute.app.ui.launchIsland
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.Image
@@ -98,8 +99,8 @@ internal fun RoutePlannerHeroCard(
     onInteract: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SeasonalHero(season, onSeasonChange, onOpenSeason, onInteract)
-        Box(Modifier.fillMaxWidth().spatialIsland(24.dp)) {
+        Box(Modifier.launchIsland(865)) { SeasonalHero(season, onSeasonChange, onOpenSeason, onInteract) }
+        Box(Modifier.fillMaxWidth().launchIsland(910).spatialIsland(24.dp)) {
             QuickPlanForm(season, onQuickPlan, onOpenPlanner, onInteract)
         }
     }

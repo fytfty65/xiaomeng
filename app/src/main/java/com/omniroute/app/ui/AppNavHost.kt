@@ -161,7 +161,9 @@ fun AppNavHost(
 
     val resolvedStart = startRoute
     if (resolvedStart == null) {
-        LoadingScreen(text = stringResource(R.string.auth_checking_login))
+        SeasonEditionTheme(season, scenery = { com.omniroute.app.feature.auth.PortalScenery(season, false) }) {
+            LoadingScreen(text = stringResource(R.string.auth_checking_login))
+        }
         return
     }
 
@@ -495,7 +497,7 @@ fun AppNavHost(
         }
         AnimatedVisibility(
             visible = primary != null && !keyboard && (primary != DockItem.Community || feedVisible),
-            modifier = Modifier.align(Alignment.BottomCenter),
+            modifier = Modifier.align(Alignment.BottomCenter).launchIsland(955),
             enter = slideInVertically(tween(220)) { it },
             exit = slideOutVertically(tween(220)) { it },
         ) {

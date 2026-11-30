@@ -1,6 +1,14 @@
 package com.omniroute.app
 
 import android.Manifest
+import android.animation.ValueAnimator
+import android.app.ActivityManager
+import android.graphics.RectF
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableFloatStateOf
+import com.omniroute.app.core.ui.LocalLaunchOverlayVisible
+import com.omniroute.app.ui.LocalLaunchTime
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -24,12 +32,36 @@ class MainActivity : ComponentActivity() {
 
     private val container by lazy { AppContainer(applicationContext) }
 
+    private var pendingLaunchPermission = false
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("pendingLaunchPermission", pendingLaunchPermission)
+    }
+
     private val localNetworkPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val systemSplash = installSplashScreen()
         super.onCreate(savedInstanceState)
-        requestLocalNetworkPermission()
+        val cold = SplashMarker.claim()
+        val reducedMotion = !ValueAnimator.areAnimatorsEnabled() || getSystemService(ActivityManager::class.java).isLowRamDevice
+        pendingLaunchPermission = cold
+        var handoff by mutableStateOf(false)
+        var systemIcon by mutableStateOf<RectF?>(null)
+        systemSplash.setOnExitAnimationListener { provider ->
+            val icon = provider.iconView
+            if (icon.width > 0 && icon.height > 0) {
+                val xy = IntArray(2)
+                icon.getLocationInWindow(xy)
+                systemIcon = RectF(xy[0].toFloat(), xy[1].toFloat(),
+                    (xy[0] + icon.width).toFloat(), (xy[1] + icon.height).toFloat())
+            }
+            handoff = true
+            provider.remove()
+        }
+        if (!cold && (savedInstanceState == null || savedInstanceState.getBoolean("pendingLaunchPermission"))) requestLocalNetworkPermission()
         enableEdgeToEdge()
         setContent {
             // 季节来自登录页的选择并持久化；未选过则按当前月份。
@@ -42,20 +74,29 @@ class MainActivity : ComponentActivity() {
                 dynamicColor = container.settingsStore.isDynamicColorEnabled(),
             ) {
                 // 冷启动启动动画：遮罩覆盖在导航内容之上，App 在背后并行初始化。
-                var showSplash by remember { mutableStateOf(SplashMarker.shouldPlayThisProcess()) }
+                var showSplash by remember { mutableStateOf(cold) }
+                val elapsed = remember { mutableFloatStateOf(if (cold) 0f else 1100f) }
                 Box {
-                    AppNavHost(
-                        container = container,
-                        season = season,
-                        onSeasonChange = { picked ->
-                            season = picked
-                            container.settingsStore.journeySeason = picked.key
-                        },
-                    )
+                    CompositionLocalProvider(
+                        LocalLaunchOverlayVisible provides showSplash,
+                        LocalLaunchTime provides { if (reducedMotion) 1100f else elapsed.floatValue },
+                    ) {
+                        AppNavHost(
+                            container = container,
+                            season = season,
+                            onSeasonChange = { picked ->
+                                season = picked
+                                container.settingsStore.journeySeason = picked.key
+                            },
+                        )
+                    }
                     if (showSplash) {
                         OmniRouteSplash(
+                            season = season, simple = reducedMotion, handoff = handoff, iconBounds = systemIcon, elapsed = elapsed,
                             onFinished = {
-                                SplashMarker.markProcessPlayed()
+                                elapsed.floatValue = 1100f
+                                pendingLaunchPermission = false
+                                requestLocalNetworkPermission()
                                 showSplash = false
                             },
                         )
