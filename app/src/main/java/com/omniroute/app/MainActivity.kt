@@ -22,6 +22,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.omniroute.app.core.ui.theme.JourneySeason
 import com.omniroute.app.core.ui.theme.OmniRouteTheme
 import com.omniroute.app.ui.AppNavHost
@@ -62,6 +66,11 @@ class MainActivity : ComponentActivity() {
             provider.remove()
         }
         if (!cold && (savedInstanceState == null || savedInstanceState.getBoolean("pendingLaunchPermission"))) requestLocalNetworkPermission()
+        // Start the existing session check while Android is still displaying the system icon.
+        var restoredSession by mutableStateOf<Boolean?>(null)
+        lifecycleScope.launch {
+            restoredSession = withContext(Dispatchers.IO) { container.authRepository.refreshSilent() }
+        }
         enableEdgeToEdge()
         setContent {
             // 季节来自登录页的选择并持久化；未选过则按当前月份。
@@ -83,6 +92,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         AppNavHost(
                             container = container,
+                            restoredSession = restoredSession,
                             season = season,
                             onSeasonChange = { picked ->
                                 season = picked

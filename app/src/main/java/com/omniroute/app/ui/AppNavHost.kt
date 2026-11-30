@@ -127,23 +127,17 @@ private fun NavBackStackEntry.lockedSeason(): JourneySeason? {
 @Composable
 fun AppNavHost(
     container: AppContainer,
+    restoredSession: Boolean?,
     season: JourneySeason,
     onSeasonChange: (JourneySeason) -> Unit,
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
 
-    // null 表示启动检查尚未结束：先显示加载，避免登录页与首页闪现切换。
-    var startRoute by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     // Java 数据层是阻塞式 API，这里只维护一份 Compose 可观察的用户快照。
     var currentUser by remember { mutableStateOf(container.authRepository.user) }
     val lastUsername = container.settingsStore.lastUsername
-
-    LaunchedEffect(Unit) {
-        val restored = withContext(Dispatchers.IO) { container.authRepository.refreshSilent() }
-        startRoute = if (restored) Routes.HOME else Routes.LOGIN
-    }
 
     DisposableEffect(container) {
         container.authRepository.setUserListener { currentUser = it }
@@ -159,14 +153,14 @@ fun AppNavHost(
         onDispose { container.authRepository.setSessionExpiredListener(null) }
     }
 
-    val resolvedStart = startRoute
-    if (resolvedStart == null) {
+    if (restoredSession == null) {
         SeasonEditionTheme(season, scenery = { com.omniroute.app.feature.auth.PortalScenery(season, false) }) {
             LoadingScreen(text = stringResource(R.string.auth_checking_login))
         }
         return
     }
 
+    val resolvedStart = if (restoredSession) Routes.HOME else Routes.LOGIN
     val entry by navController.currentBackStackEntryAsState()
     val route = entry?.destination?.route
     val primary = when (route) {
