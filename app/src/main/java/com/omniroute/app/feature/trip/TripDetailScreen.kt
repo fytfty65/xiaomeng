@@ -273,6 +273,7 @@ fun TripDetailScreen(
         )
         RouteEditorScreen(
             nodes = state.editorNodes,
+            city = trip.destCity,
             dayCount = editorDayCount,
             notes = state.editorNotes,
             onNoteChange = { key, value -> viewModel.onNoteChange(key, value) },
@@ -311,6 +312,7 @@ fun TripDetailScreen(
     if (trip != null && item != null) {
         TripItemActionSheet(
             item = item,
+            city = trip.destCity,
             isBooked = state.bookingMarks.isBooked(state.actionDay, item.name.orEmpty()),
             onOpenBooking = {
                 val url = item.bookingUrl.orEmpty()

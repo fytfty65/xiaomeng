@@ -51,6 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.omniroute.app.core.ui.components.PlaceLinks
+import com.omniroute.app.core.ui.components.placeLookup
 import com.omniroute.app.R
 import com.omniroute.app.core.planning.RouteNode
 import com.omniroute.app.core.ui.components.RouteMapView
@@ -86,6 +88,7 @@ fun stopNoteKey(node: RouteNode): String = node.name + "|" + node.time
  */
 @Composable
 fun RouteEditorScreen(
+    city: String?,
     nodes: List<RouteNode>,
     dayCount: Int,
     notes: Map<String, String>,
@@ -189,8 +192,9 @@ fun RouteEditorScreen(
                 .padding(horizontal = 16.dp),
         ) {
             when {
-                tab == 0 -> OverviewTab(stops, dayCount, loadBaseMap)
+                tab == 0 -> OverviewTab(stops, dayCount, city, loadBaseMap)
                 tab == -1 -> PoolTab(
+                    city = city,
                     stops = stops,
                     notes = notes,
                     dayCount = dayCount,
@@ -199,6 +203,7 @@ fun RouteEditorScreen(
                     onDelete = { deleteTarget = it },
                 )
                 else -> DayTab(
+                    city = city,
                     stops = stops,
                     day = tab,
                     notes = notes,
@@ -490,6 +495,7 @@ private fun EditorTab(text: String, selected: Boolean, onClick: () -> Unit) {
 private fun OverviewTab(
     stops: List<RouteNode>,
     dayCount: Int,
+    city: String?,
     loadBaseMap: suspend (center: String, zoom: Int, width: Int, height: Int) -> Bitmap?,
 ) {
     val scheduled = stops.filter { it.day >= 1 }
@@ -500,6 +506,7 @@ private fun OverviewTab(
         modifier = Modifier.fillMaxWidth(),
     ) {
         RouteMapView(
+            city = city,
             nodes = scheduled,
             loadBaseMap = loadBaseMap,
             modifier = Modifier
@@ -557,6 +564,7 @@ private fun OverviewTab(
 
 @Composable
 private fun DayTab(
+    city: String?,
     stops: List<RouteNode>,
     day: Int,
     notes: Map<String, String>,
@@ -577,6 +585,7 @@ private fun DayTab(
         modifier = Modifier.fillMaxWidth(),
     ) {
         RouteMapView(
+            city = city,
             nodes = dayNodes,
             highlightDay = day,
             loadBaseMap = loadBaseMap,
@@ -627,6 +636,7 @@ private fun DayTab(
     dayNodes.forEachIndexed { index, node ->
         val previous = dayNodes.getOrNull(index - 1)
         StopRow(
+            city = city,
             index = index + 1,
             node = node,
             note = notes[stopNoteKey(node)],
@@ -646,6 +656,7 @@ private fun DayTab(
 
 @Composable
 private fun PoolTab(
+    city: String?,
     stops: List<RouteNode>,
     notes: Map<String, String>,
     dayCount: Int,
@@ -677,6 +688,7 @@ private fun PoolTab(
     }
     pool.forEach { node ->
         StopRow(
+            city = city,
             index = 0,
             node = node,
             note = notes[stopNoteKey(node)],
@@ -703,6 +715,7 @@ private fun PoolTab(
 
 @Composable
 private fun StopRow(
+    city: String?,
     index: Int,
     node: RouteNode,
     note: String?,
@@ -717,6 +730,7 @@ private fun StopRow(
     onDelete: () -> Unit,
     poolMode: Boolean = false,
 ) {
+    var showLinks by remember(node) { mutableStateOf(false) }
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = EditorCard,
@@ -744,7 +758,7 @@ private fun StopRow(
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f).clickable(role = Role.Button) { showLinks = !showLinks }) {
                     Text(
                         text = node.name,
                         fontSize = 13.5.sp,
@@ -777,6 +791,8 @@ private fun StopRow(
                     }
                 }
             }
+
+            if (showLinks) PlaceLinks(node.placeLookup(city))
 
             if (!legText.isNullOrBlank()) {
                 HorizontalDivider(color = EditorBorder, thickness = 1.dp)

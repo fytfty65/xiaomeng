@@ -182,6 +182,7 @@ internal fun ResultContent(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 ResultMapSection(
+                    city = request?.destination,
                     nodes = nodes,
                     selectedDay = selectedDay,
                     loadBaseMap = loadBaseMap,
@@ -201,6 +202,7 @@ internal fun ResultContent(
     } else {
         Spacer(modifier = Modifier.height(20.dp))
         ResultMapSection(
+            city = request?.destination,
             nodes = nodes,
             selectedDay = selectedDay,
             loadBaseMap = loadBaseMap,
@@ -229,6 +231,7 @@ internal fun ResultContent(
 
 @Composable
 private fun ResultMapSection(
+    city: String?,
     nodes: List<RouteNode>,
     selectedDay: Int?,
     loadBaseMap: suspend (center: String, zoom: Int, width: Int, height: Int) -> Bitmap?,
@@ -259,6 +262,7 @@ private fun ResultMapSection(
         modifier = Modifier.fillMaxWidth(),
     ) {
         RouteMapView(
+            city = city,
             nodes = nodes.filter { it.day >= 1 },
             highlightDay = selectedDay,
             loadBaseMap = loadBaseMap,

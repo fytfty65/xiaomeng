@@ -958,4 +958,7 @@
     <string name="dock_profile">我的</string>
     <string name="dock_warning">有未读风险预警</string>
     <string name="trips_destination_count">%1$d 份路书  ·  %2$d 个目的地</string>
+    <string name="place_amap">高德地图</string>
+    <string name="place_guide">马蜂窝攻略</string>
+    <string name="place_link_unavailable">没有可打开此链接的应用</string>
 </resources>

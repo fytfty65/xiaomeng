@@ -42,6 +42,9 @@ data class CandidateDetailData(
     val bookingLabel: String?,
     val bookingUrl: String?,
     val disclaimer: String?,
+    val city: String? = null,
+    val longitude: Double? = null,
+    val latitude: Double? = null,
 )
 
 /** 真实候选（目的地/交通/住宿/餐饮接口返回）→ 详情模型。 */
@@ -137,6 +140,8 @@ fun RouteNode.toDetailData(
         },
         bookingUrl = officialUrl.takeIf { it.isNotBlank() },
         disclaimer = context.getString(R.string.plan_detail_node_disclaimer),
+        longitude = lng.takeIf { hasCoordinate() },
+        latitude = lat.takeIf { hasCoordinate() },
     )
 }
 
@@ -148,13 +153,13 @@ internal fun routeNodeDetailId(node: RouteNode): String {
  * 规划结果 → 详情模型列表：按分类分组、组内按出现顺序编号。
  * 规划页与候选详情页共用同一套编号规则，保证导航里的稳定 ID 一致。
  */
-internal fun PlanResult.toDetailDataList(context: Context): List<CandidateDetailData> {
+internal fun PlanResult.toDetailDataList(context: Context, city: String?): List<CandidateDetailData> {
     val ranks = mutableMapOf<String, Int>()
     return route.map { node ->
         val group = node.category
         val rank = (ranks[group] ?: 0) + 1
         ranks[group] = rank
-        node.toDetailData(context, group, rank)
+        node.toDetailData(context, group, rank).copy(city = city)
     }
 }
 

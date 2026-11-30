@@ -168,6 +168,7 @@ fun PlanningScreen(
         val editable = editedNodes ?: result?.route.orEmpty()
         RouteEditorScreen(
             nodes = editable,
+            city = activeRequest?.destination,
             dayCount = maxOf(result?.days ?: 1, activeRequest?.days ?: 1, 1),
             notes = notes,
             onNoteChange = { key, value -> viewModel.onNoteChange(key, value) },

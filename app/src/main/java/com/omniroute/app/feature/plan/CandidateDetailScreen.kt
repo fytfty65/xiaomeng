@@ -3,6 +3,8 @@ package com.omniroute.app.feature.plan
 import androidx.compose.material3.minimumInteractiveComponentSize
 
 import android.content.Context
+import com.omniroute.app.core.ui.components.PlaceLinks
+import com.omniroute.app.core.ui.components.PlaceLookup
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -147,6 +149,8 @@ fun CandidateDetailScreen(
                     groupTitle = detail.groupTitle,
                     rank = detail.rank,
                 )
+
+                PlaceLinks(PlaceLookup(detail.name, detail.city, detail.longitude, detail.latitude, detail.bookingUrl))
 
                 // 价格评估面板（如果包含价格参考）
                 val priceText = buildPriceText(detail)

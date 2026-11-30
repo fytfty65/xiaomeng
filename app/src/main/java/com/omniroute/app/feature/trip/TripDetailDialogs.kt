@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
+import com.omniroute.app.core.ui.components.PlaceLinks
+import com.omniroute.app.core.ui.components.PlaceLookup
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -140,6 +144,7 @@ internal fun DeleteTripDialog(
 @Composable
 internal fun TripItemActionSheet(
     item: TripItinerary.Item,
+    city: String?,
     isBooked: Boolean,
     onOpenBooking: () -> Unit,
     onNavigate: () -> Unit,
@@ -173,7 +178,8 @@ internal fun TripItemActionSheet(
             }
         },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PlaceLinks(PlaceLookup(item.name, city, item.lng.takeIf { hasCoordinate }, item.lat.takeIf { hasCoordinate }, item.bookingUrl))
                 ActionSheetRow(
                     text = stringResource(
                         if (hasBooking) {

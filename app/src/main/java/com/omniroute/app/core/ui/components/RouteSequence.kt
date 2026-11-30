@@ -23,7 +23,7 @@ import com.omniroute.app.core.planning.RouteNode
 
 /** The order comes from the editable itinerary. Spacing does not represent distance. */
 @Composable
-internal fun RouteSequence(nodes: List<RouteNode>, missing: Int) {
+internal fun RouteSequence(nodes: List<RouteNode>, missing: Int, city: String?) {
     if (nodes.isEmpty()) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(stringResource(R.string.map_no_stops), color = MapMuted)
@@ -60,6 +60,7 @@ internal fun RouteSequence(nodes: List<RouteNode>, missing: Int) {
                             val details = listOf(routeTimeText(node), node.address.ifBlank { node.description },
                                 if (node.hasCoordinate()) stringResource(R.string.map_located)
                                 else stringResource(R.string.map_coord_missing)).filter { it.isNotBlank() }
+                            PlaceLinks(node.placeLookup(city), MapInk)
                             Text(details.joinToString(" · "), color = MapMuted, fontSize = 12.sp)
                         }
                     }

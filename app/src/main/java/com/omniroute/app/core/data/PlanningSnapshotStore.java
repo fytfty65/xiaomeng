@@ -26,14 +26,18 @@ public final class PlanningSnapshotStore {
         return prefs.getString(KEY_PAYLOAD, "");
     }
 
-    public void savePayload(String payload) {
+    public String getCity() {
+        return prefs.getString("city", null);
+    }
+
+    public void savePayload(String payload, String city) {
         if (payload == null || payload.isEmpty()) {
             return;
         }
-        prefs.edit().putString(KEY_PAYLOAD, payload).apply();
+        prefs.edit().putString(KEY_PAYLOAD, payload).putString("city", city).apply();
     }
 
     public void clear() {
-        prefs.edit().remove(KEY_PAYLOAD).apply();
+        prefs.edit().remove(KEY_PAYLOAD).remove("city").apply();
     }
 }

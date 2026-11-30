@@ -632,12 +632,13 @@ internal class PlanningViewModel(
     }
 
     private fun putCandidateDetails(result: PlanResult) {
-        val details = result.toDetailDataList(context)
+        val city = _state.value.activeRequest?.destination
+        val details = result.toDetailDataList(context, city)
         CandidateDetailStore.putAll(details)
         // 落盘一份规划结果快照：进程重建后候选详情仍能按稳定 ID 恢复。
         val payload = result.payload?.toString().orEmpty()
         if (payload.isNotBlank()) {
-            container.planningSnapshotStore.savePayload(payload)
+            container.planningSnapshotStore.savePayload(payload, city)
         }
     }
 

@@ -111,6 +111,7 @@ fun dayColor(day: Int): Color = DayPalette[(max(1, day) - 1) % DayPalette.size]
  */
 @Composable
 fun RouteMapView(
+    city: String?,
     nodes: List<RouteNode>,
     modifier: Modifier = Modifier,
     highlightDay: Int? = null,
@@ -135,18 +136,19 @@ fun RouteMapView(
                 }
             }
             if (!showLocations) {
-                RouteSequence(nodes, missing)
+                RouteSequence(nodes, missing, city)
             } else {
-                GeographicRouteMap(located, Modifier.fillMaxSize(), highlightDay, 0.dp, loadBaseMap)
+                GeographicRouteMap(city, located, Modifier.fillMaxSize(), highlightDay, 0.dp, loadBaseMap)
             }
         }
     } else {
-        GeographicRouteMap(located, modifier, highlightDay, corner, loadBaseMap)
+        GeographicRouteMap(city, located, modifier, highlightDay, corner, loadBaseMap)
     }
 }
 
 @Composable
 private fun GeographicRouteMap(
+    city: String?,
     located: List<RouteNode>,
     modifier: Modifier,
     highlightDay: Int?,
@@ -406,10 +408,11 @@ private fun GeographicRouteMap(
                     .filter { it.day == selectedNode.day }
                     .indexOfFirst { it.routeKey() == selectedNode.routeKey() } + 1
                 RoutePoiCard(
+                    city = city,
                     node = selectedNode,
                     stopNumber = stopNumber,
                     onClose = { selectedKey = null },
-                    modifier = Modifier.fillMaxWidth(0.78f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -533,6 +536,7 @@ fun routeTimeText(node: RouteNode): String {
 /** 点击停靠点后展示的简要信息卡。 */
 @Composable
 private fun RoutePoiCard(
+    city: String?,
     node: RouteNode,
     stopNumber: Int,
     onClose: () -> Unit,
@@ -589,6 +593,7 @@ private fun RoutePoiCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                PlaceLinks(node.placeLookup(city), MapInk)
                 if (detail.isNotBlank()) {
                     Text(
                         text = detail,

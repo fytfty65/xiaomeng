@@ -71,7 +71,7 @@ internal class CandidateDetailViewModel(
         if (payload.isBlank()) return null
         return runCatching {
             val result = PlanResult.parse(JsonParser.parseString(payload)) ?: return@runCatching null
-            result.toDetailDataList(context)
+            result.toDetailDataList(context, snapshotStore.city)
                 .firstOrNull { it.groupTitle == group && it.id == candidateId }
         }.getOrNull()
     }
