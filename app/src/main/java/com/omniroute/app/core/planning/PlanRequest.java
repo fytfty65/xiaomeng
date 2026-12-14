@@ -18,6 +18,8 @@ public final class PlanRequest {
     private final int travelers;
     private final int budget;
     private final List<String> preferences;
+    /** 用户在「先选怎么去」里选定的去程交通摘要；为空表示不限定交通方式。 */
+    private final String transportSummary;
 
     public PlanRequest(
             String destination,
@@ -27,6 +29,18 @@ public final class PlanRequest {
             int travelers,
             int budget,
             List<String> preferences) {
+        this(destination, origin, startDate, days, travelers, budget, preferences, "");
+    }
+
+    public PlanRequest(
+            String destination,
+            String origin,
+            String startDate,
+            int days,
+            int travelers,
+            int budget,
+            List<String> preferences,
+            String transportSummary) {
         this.destination = destination == null ? "" : destination.trim();
         this.origin = origin == null ? "" : origin.trim();
         this.startDate = startDate == null ? "" : startDate.trim();
@@ -36,6 +50,7 @@ public final class PlanRequest {
         this.preferences = preferences == null
                 ? Collections.emptyList()
                 : Collections.unmodifiableList(new ArrayList<>(preferences));
+        this.transportSummary = transportSummary == null ? "" : transportSummary.trim();
     }
 
     public String getDestination() {
@@ -64,6 +79,10 @@ public final class PlanRequest {
 
     public List<String> getPreferences() {
         return preferences;
+    }
+
+    public String getTransportSummary() {
+        return transportSummary;
     }
 
     /**
@@ -103,6 +122,9 @@ public final class PlanRequest {
         }
         if (!preferences.isEmpty()) {
             builder.append("；偏好：").append(String.join("、", preferences));
+        }
+        if (!transportSummary.isEmpty()) {
+            builder.append("；去程交通：").append(transportSummary).append("（按该交通安排第一天行程）");
         }
         return builder.toString();
     }

@@ -9,6 +9,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonParser
 import com.omniroute.app.AppContainer
 import com.omniroute.app.R
+import com.omniroute.app.core.network.dto.CandidateDto
 import com.omniroute.app.core.planning.PlanRequest
 import com.omniroute.app.core.planning.PlanResult
 import com.omniroute.app.core.planning.PlanningStreamRepository
@@ -29,7 +30,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal enum class PlanPhase { FORM, RUNNING, DONE, FAILED }
+internal enum class PlanPhase { FORM, TRANSPORT, RUNNING, DONE, FAILED }
 
 internal const val QUICK_PLAN_CITY = "quickCity"
 internal const val QUICK_PLAN_DAYS = "quickDays"
@@ -60,6 +61,11 @@ internal data class PlanningUiState(
     val draft: PlanDraft? = null,
     val writingDraft: Boolean = false,
     val draftNotice: String? = null,
+    /** 「先选怎么去」的城际交通候选（出发地 → 目的地）。 */
+    val transportOptions: List<CandidateDto> = emptyList(),
+    val transportLoading: Boolean = false,
+    val transportError: String? = null,
+    val selectedTransportId: String? = null,
     val room: RoomSession? = null,
     val preparing: Boolean = false,
     val errorText: String? = null,
@@ -229,8 +235,8 @@ internal class PlanningViewModel(
     }
 
     /**
-     * 一句话 → 结构化结果：解析交给后端，前端只展示识别结果，
-     * 用户点「确认填入」后才会修改表单，避免误识别直接覆盖已填内容。
+     * 一句话 → 结构化结果：解析交给后端，识别成功后直接填入登机单，
+     * 用户接着点「生成行程方案」即可，不再单独确认一次。
      */
     fun applyChatIdea() {
         val current = _state.value
@@ -264,11 +270,23 @@ internal class PlanningViewModel(
                         startDate = data.startDate.trim(),
                         preferences = data.preferences.filter { PreferenceOptions.contains(it) },
                     )
-                    update {
-                        it.copy(
+                    // 解析成功后直接落到登机单，省掉一次「确认填入」，接着就能生成方案。
+                    update { state ->
+                        val mergedPreferences = state.preferences + intent.preferences
+                        val nextDays = intent.days.takeIf { it in 1..30 } ?: state.days
+                        val nextStart = intent.startDate
+                            .takeIf { it.isNotBlank() && validateStartDate(it) == null }
+                            ?: state.startDate
+                        state.copy(
                             chatParsing = false,
-                            chatParsed = intent,
+                            chatParsed = null,
+                            destination = intent.destination,
+                            origin = intent.origin.ifBlank { state.origin },
+                            days = nextDays,
+                            startDate = nextStart,
+                            preferences = mergedPreferences,
                             chatHint = parsedSummary(intent),
+                            errorText = null,
                         )
                     }
                 }
@@ -280,28 +298,6 @@ internal class PlanningViewModel(
                     )
                 }
             }
-        }
-    }
-
-    /** 用户确认后把解析结果填入表单。 */
-    fun confirmChatIdea() {
-        val parsed = _state.value.chatParsed ?: return
-        update { state ->
-            val mergedPreferences = state.preferences + parsed.preferences
-            val nextDays = parsed.days.takeIf { it in 1..30 } ?: state.days
-            val nextStart = parsed.startDate
-                .takeIf { it.isNotBlank() && validateStartDate(it) == null }
-                ?: state.startDate
-            state.copy(
-                destination = parsed.destination,
-                origin = parsed.origin.ifBlank { state.origin },
-                days = nextDays,
-                startDate = nextStart,
-                preferences = mergedPreferences,
-                chatParsed = null,
-                chatHint = retrievalHint(context, parsed.destination, nextDays, mergedPreferences),
-                errorText = null,
-            )
         }
     }
 
@@ -346,6 +342,83 @@ internal class PlanningViewModel(
             }
             current.preparing -> return
         }
+        // 有出发地时先让用户选「怎么去」，选完再排目的地行程；没有出发地直接推演。
+        val selected = current.selectedTransport()
+        when {
+            current.origin.isBlank() -> startPlanning("")
+            selected != null -> startPlanning(transportSummary(selected))
+            else -> loadTransportOptions()
+        }
+    }
+
+    /** 拉取出发地 → 目的地的城际交通候选，进入「先选怎么去」步骤。 */
+    fun loadTransportOptions() {
+        val current = _state.value
+        if (current.transportLoading) return
+        update {
+            it.copy(
+                phase = PlanPhase.TRANSPORT,
+                transportLoading = true,
+                transportError = null,
+                errorText = null,
+                selectedTransportId = null,
+            )
+        }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    container.planningRepository.transportOptions(
+                        current.origin,
+                        current.destination.trim(),
+                        current.startDate,
+                        current.travelers,
+                        current.budget.trim().toIntOrNull() ?: 0,
+                    )
+                }
+            }
+            outcome.onSuccess { options ->
+                update {
+                    it.copy(
+                        transportLoading = false,
+                        transportOptions = options,
+                        selectedTransportId = options.firstOrNull()?.id,
+                    )
+                }
+            }.onFailure { error ->
+                update {
+                    it.copy(
+                        transportLoading = false,
+                        transportError = error.message
+                            ?: context.getString(R.string.error_network),
+                    )
+                }
+            }
+        }
+    }
+
+    fun onTransportSelect(id: String) {
+        update { it.copy(selectedTransportId = id) }
+    }
+
+    /** 跳过交通选择，直接按目的地排。 */
+    fun skipTransport() {
+        startPlanning("")
+    }
+
+    /** 返回表单修改出发地/日期，重新查交通。 */
+    fun backToFormFromTransport() {
+        update { it.copy(phase = PlanPhase.FORM, transportOptions = emptyList(), selectedTransportId = null) }
+    }
+
+    /** 用选中的交通方案生成行程。 */
+    fun confirmTransport() {
+        val selected = _state.value.selectedTransport()
+        startPlanning(selected?.let { transportSummary(it) }.orEmpty())
+    }
+
+    private fun startPlanning(transportSummary: String) {
+        val current = _state.value
+        val city = current.destination.trim()
         update { it.copy(preparing = true, errorText = null) }
         val request = PlanRequest(
             city,
@@ -355,6 +428,7 @@ internal class PlanningViewModel(
             current.travelers,
             current.budget.trim().toIntOrNull() ?: 0,
             current.tripPreferences(),
+            transportSummary,
         )
         viewModelScope.launch {
             val roomResult = withContext(Dispatchers.IO) {
@@ -374,6 +448,24 @@ internal class PlanningViewModel(
                 }
             }
         }
+    }
+
+    private fun PlanningUiState.selectedTransport(): CandidateDto? =
+        transportOptions.firstOrNull { it.id == selectedTransportId }
+
+    /** 把选中的交通压成一句写进推演诉求，让行程第一天按到达时间排。 */
+    private fun transportSummary(option: CandidateDto): String {
+        val parts = mutableListOf(option.name)
+        val minutes = option.durationMinutes
+        if (minutes > 0) {
+            parts += context.getString(R.string.plan_transport_duration, minutes / 60, minutes % 60)
+        }
+        parts += when {
+            option.price > 0 -> context.getString(R.string.plan_transport_price, option.price.toInt())
+            !option.priceLabel.isNullOrBlank() -> option.priceLabel
+            else -> context.getString(R.string.plan_transport_price_unknown)
+        }
+        return parts.joinToString(" · ")
     }
 
     fun stop() {
@@ -707,9 +799,10 @@ internal class PlanningViewModel(
         val prefill = PlanningPrefill.consume()
         return PlanningUiState(
             destination = prefill?.first.orEmpty(),
+            // 新表单直接预填一句示例，用户点一下「解析描述」就能解析并落到登机单。
             chatText = prefill?.second?.takeIf { it.isNotBlank() }
                 ?.let { context.getString(R.string.plan_chat_replan, it) }
-                .orEmpty(),
+                ?: context.getString(R.string.plan_form_chat_default),
             room = container.roomRepository.currentRoom(),
         )
     }
@@ -724,6 +817,8 @@ internal class PlanningViewModel(
         val interrupted = storedPhase == PlanPhase.RUNNING
         val phase = when {
             interrupted -> PlanPhase.FAILED
+            // 交通候选是网络数据，不落盘；恢复时回到表单让用户重新查询。
+            storedPhase == PlanPhase.TRANSPORT -> PlanPhase.FORM
             storedPhase == PlanPhase.DONE && restoredResult == null -> PlanPhase.FAILED
             else -> storedPhase
         }

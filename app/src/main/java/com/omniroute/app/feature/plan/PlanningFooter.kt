@@ -69,6 +69,9 @@ internal fun PlanningFooter(
                 .padding(horizontal = 20.dp, vertical = 12.dp),
         ) {
             when (phase) {
+                // 「先选怎么去」页自带操作按钮（就坐这趟 / 不用交通方案），底栏留空。
+                PlanPhase.TRANSPORT -> Unit
+
                 PlanPhase.FORM -> ModernFullButton(
                     text = stringResource(R.string.plan_start),
                     loading = preparing,

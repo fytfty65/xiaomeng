@@ -91,7 +91,9 @@
     <!-- 规划表单 -->
     <string name="plan_form_chat_title">一句话规划</string>
     <string name="plan_form_chat_route">对话式入口</string>
-    <string name="plan_form_chat_placeholder">例如：我想去成都玩 3 天，想探索美食和小众地方，节奏悠闲</string>
+    <string name="plan_form_chat_placeholder">例如：我想从北京出发去成都玩 3 天，想探索美食和小众地方，节奏悠闲</string>
+    <!-- 进入规划页时预填进输入框的示例描述，用户点「解析描述」即可直接解析并落到表单 -->
+    <string name="plan_form_chat_default">我想从北京出发去成都玩 3 天，想探索美食和小众地方，节奏悠闲</string>
     <string name="plan_form_chat_apply">解析描述</string>
     <string name="plan_form_chat_parsing">解析中…</string>
     <string name="plan_form_chat_confirm">确认填入</string>
@@ -104,6 +106,20 @@
     <string name="plan_parsed_separator"> · </string>
     <string name="plan_form_engine_title">从一个想法出发</string>
     <string name="plan_form_engine_subtitle">写下旅途灵感，或直接填写行程。</string>
+    <!-- 先选怎么去：出发地 → 目的地的城际交通对比 -->
+    <string name="plan_title_transport">选择怎么去</string>
+    <string name="plan_step_transport">第 1 步 · 怎么去</string>
+    <string name="plan_transport_loading">正在比对飞机 / 高铁 / 火车…</string>
+    <string name="plan_transport_empty">没查到可用班次，可以先直接规划目的地行程</string>
+    <string name="plan_transport_retry">重新查询</string>
+    <string name="plan_transport_select_hint">选定后，第一天的行程会按到达时间安排</string>
+    <string name="plan_transport_check_price">查价</string>
+    <string name="plan_transport_confirm">就坐这趟</string>
+    <string name="plan_transport_skip">不用交通方案</string>
+    <string name="plan_transport_back">返回修改</string>
+    <string name="plan_transport_duration">%1$d 小时 %2$d 分</string>
+    <string name="plan_transport_price">票价约 ¥%1$d/人</string>
+    <string name="plan_transport_price_unknown">票价未核实</string>
     <string name="plan_form_section_route">目的地与出发地</string>
     <string name="plan_form_destination_label">目的地</string>
     <string name="plan_form_destination_hint">想去哪儿？例如：新疆、成都、京都</string>

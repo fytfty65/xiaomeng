@@ -323,13 +323,7 @@ private fun EditPlan(
                         EditPart.Budget -> vm.onBudgetChange(budget)
                         EditPart.Details -> vm.onDetails(transport, places)
                         EditPart.Draft -> vm.restoreDraft()
-                        EditPart.Idea -> {
-                            if (state.chatParsed == null) {
-                                vm.applyChatIdea()
-                                return@SeaButton
-                            }
-                            vm.confirmChatIdea()
-                        }
+                        EditPart.Idea -> vm.applyChatIdea()
                     }
                     dismiss()
                 }

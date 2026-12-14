@@ -87,6 +87,7 @@ fun PlanningScreen(
     // 只读别名：让下方渲染逻辑保持扁平；所有写入都回到 ViewModel。
     val phase = state.phase
     val destination = state.destination
+    val origin = state.origin
     val startDate = state.startDate
     val preparing = state.preparing
     val errorText = state.errorText
@@ -126,6 +127,7 @@ fun PlanningScreen(
 
 
     BackHandler(enabled = phase == PlanPhase.RUNNING) { viewModel.stop() }
+    BackHandler(enabled = phase == PlanPhase.TRANSPORT) { viewModel.backToFormFromTransport() }
     // 有未保存的编辑时，返回键先弹确认，而不是直接丢掉改动
     BackHandler(enabled = phase == PlanPhase.DONE && hasUnsavedEdits) {
         viewModel.requestDiscard()
@@ -198,6 +200,7 @@ fun PlanningScreen(
                 title = stringResource(
                     when (phase) {
                         PlanPhase.FORM, PlanPhase.FAILED -> R.string.plan_title_form
+                        PlanPhase.TRANSPORT -> R.string.plan_title_transport
                         PlanPhase.RUNNING -> R.string.plan_title_running
                         PlanPhase.DONE -> R.string.plan_title_done
                     },
@@ -205,6 +208,7 @@ fun PlanningScreen(
                 stepHint = stringResource(
                     when (phase) {
                         PlanPhase.FORM -> R.string.plan_step_form
+                        PlanPhase.TRANSPORT -> R.string.plan_step_transport
                         PlanPhase.RUNNING -> R.string.plan_step_running
                         PlanPhase.FAILED -> R.string.plan_step_failed
                         PlanPhase.DONE -> R.string.plan_step_done
@@ -223,6 +227,20 @@ fun PlanningScreen(
 
                 when (phase) {
                     PlanPhase.FORM -> Unit
+
+                    PlanPhase.TRANSPORT -> TransportChoiceContent(
+                        origin = origin,
+                        destination = destination,
+                        startDate = startDate,
+                        options = state.transportOptions,
+                        loading = state.transportLoading,
+                        error = state.transportError,
+                        selectedId = state.selectedTransportId,
+                        onSelect = { viewModel.onTransportSelect(it) },
+                        onRetry = { viewModel.loadTransportOptions() },
+                        onConfirm = { viewModel.confirmTransport() },
+                        onSkip = { viewModel.skipTransport() },
+                    )
                     PlanPhase.RUNNING -> RunningContent(
                         destination = destination,
                         request = activeRequest,

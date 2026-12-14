@@ -9,6 +9,7 @@ import com.omniroute.app.core.network.PlanningApi;
 import com.omniroute.app.core.network.dto.ApiEnvelope;
 import com.omniroute.app.core.network.dto.ApiErrors;
 import com.omniroute.app.core.network.dto.ApiException;
+import com.omniroute.app.core.network.dto.CandidateDto;
 import com.omniroute.app.core.network.dto.CreateRoomRequest;
 import com.omniroute.app.core.network.dto.CreateRoomResponse;
 import com.omniroute.app.core.network.dto.DestinationRecommendData;
@@ -114,6 +115,32 @@ public final class PlanningRepository {
                 diningData.getOptions(),
                 destinationData.getRanking(),
                 destinationData.isFallback());
+    }
+
+    /**
+     * 只取「出发地 → 目的地」的城际交通候选，供规划前先选怎么去。
+     *
+     * <p>与 {@link #generatePlan} 共用资源键，价格/时长口径由网关统一排序，
+     * 前端只负责展示与让用户挑一条。
+     */
+    public List<CandidateDto> transportOptions(
+            String origin,
+            String destination,
+            String startDate,
+            int travelers,
+            int budget) throws ApiException {
+        PlanningContextDto context = new PlanningContextDto();
+        context.setTripId(ensureResourceId());
+        context.setDestination(destination == null ? "" : destination.trim());
+        context.setOrigin(origin == null ? "" : origin.trim());
+        context.setStartDate(startDate == null ? "" : startDate.trim());
+        context.setTravelers(Math.max(travelers, 1));
+        context.setBudget(budget);
+        context.setCurrency(DEFAULT_CURRENCY);
+        TransportOptionsData data = data(
+                api.transportOptions(context),
+                AppStrings.get(R.string.label_transport_options));
+        return data.getOptions();
     }
 
     /** 一句话描述交给服务端做结构化解析；调用方负责 400/网络错误提示。 */
