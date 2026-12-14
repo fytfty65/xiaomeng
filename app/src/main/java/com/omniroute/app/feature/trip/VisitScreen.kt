@@ -1,5 +1,7 @@
 package com.omniroute.app.feature.trip
 
+import com.omniroute.app.core.planning.costForDisplay
+
 import android.content.Context
 import android.content.Intent
 import android.hardware.*
@@ -198,7 +200,7 @@ internal fun VisitScreen(
                         node.description.ifBlank {
                             listOfNotNull(
                                     node.openTime.takeIf { it.isNotBlank() }?.let { "开放时间  " + it },
-                                    node.costEstimate.takeIf { it.isNotBlank() },
+                                    node.costForDisplay(),
                                 )
                                 .joinToString(" · ")
                         }
@@ -271,7 +273,7 @@ internal fun VisitScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Caption(
-                                    (if (node.durationMinutes <= 0) "建议 " else "停留 ") +
+                                    (if (node.knownStay == null) "建议 " else "停留 ") +
                                         stay +
                                         " 分钟  ",
                                     ink = p.deep,
@@ -338,11 +340,8 @@ internal fun VisitScreen(
                             }
                             if (
                                 at != null &&
-                                    at +
-                                        stay +
-                                        (following.transitMinutes.takeIf { it > 0 }
-                                            ?: node.walk(following)
-                                            ?: 0) > (following.arrival ?: Int.MAX_VALUE)
+                                    at + stay + following.transitMinutes.coerceAtLeast(0) >
+                                        (following.arrival ?: Int.MAX_VALUE)
                             ) {
                                 Caption(
                                     "时间可能不够，请核对下一站安排",
@@ -367,7 +366,7 @@ internal fun VisitScreen(
 }
 
 private fun leg(a: RouteNode, b: RouteNode) =
-    if (b.transitMinutes > 0) "预计通勤 " + b.transitMinutes + " 分钟" else a.connection(b)
+    a.connection(b)
 
 @Composable
 private fun DelayPanel(
@@ -380,7 +379,7 @@ private fun DelayPanel(
 ) {
     var minutes by rememberSaveable { mutableIntStateOf(30) }
     val p = sea
-    fun fixed(n: RouteNode) = n.isLocked || state.bookingMarks.isBooked(n.day, n.name)
+    fun fixed(n: RouteNode) = n.isLocked || state.bookingMarks.isBooked(n.day, n.name, n.key)
     val shift = shiftDay(stops, index, minutes, ::fixed)
     var custom by rememberSaveable { mutableStateOf(false) }
     if (custom) {
@@ -894,22 +893,16 @@ private fun Footprint(
                     lines = 2,
                 )
                 val departure = (parseMinute(whenText) ?: node.arrival ?: 0) + node.stay
-                val eta =
-                    following
-                        ?.let {
-                            it.transitMinutes.takeIf { m -> m > 0 }
-                                ?: node.walk(it)?.takeIf { m -> m <= 35 }
-                        }
-                        ?.plus(departure)
+                val eta = following?.transitMinutes?.takeIf { it in 1..1440 }?.plus(departure)
                 val advice =
                     if (following == null) "今天已打卡 " + count + " 站。"
                     else
                         "在" +
                             node.name +
-                            "停留 " +
+                            (if (node.knownStay == null) "建议停留 " else "停留 ") +
                             node.stay +
                             " 分钟，建议 " +
-                            minuteText(departure % 1440) +
+                            (if (departure >= 1440) "次日 " else "") + minuteText(departure % 1440) +
                             " 出发。\n" +
                             leg(node, following) +
                             (eta?.let {

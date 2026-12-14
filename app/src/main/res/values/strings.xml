@@ -66,7 +66,7 @@
     <!-- 结果视图 -->
     <string name="plan_result_book">%1$s 专属路书</string>
     <string name="plan_result_book_default">本次</string>
-    <string name="plan_result_subtitle">多智能体已完成交通、住宿与景点时序博弈推演</string>
+    <string name="plan_result_subtitle">按天查看路线，出发前请核对时间与费用</string>
     <string name="plan_result_recommended">推荐方案</string>
     <string name="plan_result_meta_days">天数</string>
     <string name="plan_result_meta_nodes">节点</string>
@@ -173,7 +173,7 @@
     <string name="plan_detail_reasons_badge">%1$d 项核心考量</string>
     <string name="plan_detail_constraints_title">出行约束与限制</string>
     <string name="plan_detail_constraints_badge">需注意</string>
-    <string name="plan_detail_booking_fallback">打开官方页面核验</string>
+    <string name="plan_detail_booking_fallback">前往来源页面</string>
     <string name="plan_detail_link_error">无法打开官方链接：请检查链接是否有效、设备是否已安装浏览器或当前网络是否可用</string>
     <string name="plan_detail_back">返回方案列表</string>
     <string name="plan_detail_title">方案决策详情</string>
@@ -182,10 +182,11 @@
     <string name="plan_detail_match">匹配度</string>
     <string name="plan_detail_freshness">数据时效</string>
     <string name="plan_detail_estimated">估算数据</string>
-    <string name="plan_detail_realtime">实时数据</string>
+    <string name="plan_detail_realtime">来源记录</string>
     <string name="plan_detail_cost_title">费用参考标准</string>
-    <string name="plan_detail_cost_estimated">算法模型预估</string>
-    <string name="plan_detail_cost_realtime">实时通道数据</string>
+    <string name="plan_detail_cost_estimated">预算参考</string>
+    <string name="plan_detail_cost_realtime">来源标价</string>
+    <string name="plan_detail_pending">待核实</string>
     <string name="plan_detail_range">动态波动区间：%1$s</string>
     <string name="plan_detail_audit_title">数据源与可信度审计</string>
     <string name="plan_detail_source_fallback">知识图谱本地策略（暂无第三方 API 直连）</string>
@@ -202,8 +203,8 @@
     <string name="plan_detail_carbon_value">约 %1$s kg</string>
     <string name="plan_detail_open_time">开放时间：%1$s，出行前请以官方渠道确认</string>
     <string name="plan_detail_node_disclaimer">路线节点由多智能体协同排程生成，实时价格、营业与余位以官方系统为准。</string>
-    <string name="plan_detail_price_unknown">平台未获取到官方直连锁价，请以最终核验价格为准。</string>
-    <string name="plan_detail_price_estimated">该价格基于历史知识库模型拟合，仅供预算评估参考。</string>
+    <string name="plan_detail_price_unknown">暂无可核验的价格，请在预订前自行确认。</string>
+    <string name="plan_detail_price_estimated">此金额仅供安排行程时参考，以实际付款为准。</string>
     <string name="plan_detail_duration_minutes">%1$d 分钟</string>
     <string name="plan_detail_duration_hours">%1$d 小时</string>
     <string name="plan_detail_duration_hours_minutes">%1$d 小时 %2$d 分钟</string>
@@ -931,7 +932,7 @@
     <string name="budget_amount_label">金额（%1$s）</string>
     <string name="budget_total_amount_label">预算总额</string>
     <string name="budget_note_label">备注（可选）</string>
-    <string name="budget_advice_safe">预算控制良好，可继续保持当前消费节奏。</string>
+    <string name="budget_advice_safe">当前支出在预算内。可用额度还需扣除未入账的开销。</string>
     <string name="budget_advice_warning">预算使用已接近上限，注意控制后续支出。</string>
     <string name="budget_advice_over">本行程已超支，建议复盘交通与餐饮的可优化空间。</string>
     <string name="budget_error_load">预算加载失败，请重试</string>
@@ -946,7 +947,7 @@
     <string name="budget_receipt_source_title">选择小票来源</string>
     <string name="budget_receipt_camera">拍照</string>
     <string name="budget_receipt_gallery">从相册选择</string>
-    <string name="budget_predict_hint">参考：%1$s · %2$d 天约 %3$s</string>
+    <string name="budget_predict_hint">%1$s · %2$d 天粗估 %3$s，未按人数和房间数调整</string>
     <string name="budget_predict_fill">填入</string>
     <string name="budget_predict_loading">正在估算参考预算…</string>
     <string name="budget_predict_unknown_city">目的地</string>

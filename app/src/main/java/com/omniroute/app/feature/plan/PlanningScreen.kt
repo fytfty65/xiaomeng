@@ -87,15 +87,7 @@ fun PlanningScreen(
     // 只读别名：让下方渲染逻辑保持扁平；所有写入都回到 ViewModel。
     val phase = state.phase
     val destination = state.destination
-    val chatText = state.chatText
-    val chatHint = state.chatHint
-    val origin = state.origin
     val startDate = state.startDate
-    val days = state.days
-    val travelers = state.travelers
-    val budget = state.budget
-    val preferences = state.preferences
-    val room = state.room
     val preparing = state.preparing
     val errorText = state.errorText
     val stages = state.stages
@@ -180,6 +172,13 @@ fun PlanningScreen(
         return
     }
 
+    if (phase == PlanPhase.FORM) {
+        com.omniroute.app.core.ui.components.JournalTheme {
+            PlanningForm(state, viewModel, onBack, submit)
+        }
+        return
+    }
+
     val formScrollState = rememberScrollState()
 
     Box(
@@ -223,32 +222,7 @@ fun PlanningScreen(
                 Spacer(modifier = Modifier.height(14.dp))
 
                 when (phase) {
-                    PlanPhase.FORM -> FormContent(
-                        chatText = chatText,
-                        onChatTextChange = { viewModel.onChatTextChange(it) },
-                        chatHint = chatHint,
-                        chatParsing = state.chatParsing,
-                        chatParsed = state.chatParsed,
-                        onApplyChat = { viewModel.applyChatIdea() },
-                        onConfirmChat = { viewModel.confirmChatIdea() },
-                        destination = destination,
-                        onDestinationChange = { viewModel.onDestinationChange(it) },
-                        origin = origin,
-                        onOriginChange = { viewModel.onOriginChange(it) },
-                        startDate = startDate,
-                        onStartDateSelected = { viewModel.onStartDateSelected(it) },
-                        onStartDateClear = { viewModel.onStartDateClear() },
-                        days = days,
-                        onDaysChange = { viewModel.onDaysChange(it) },
-                        travelers = travelers,
-                        onTravelersChange = { viewModel.onTravelersChange(it) },
-                        budget = budget,
-                        onBudgetChange = { raw -> viewModel.onBudgetChange(raw) },
-                        preferences = preferences,
-                        onTogglePreference = { label -> viewModel.onTogglePreference(label) },
-                        room = room,
-                    )
-
+                    PlanPhase.FORM -> Unit
                     PlanPhase.RUNNING -> RunningContent(
                         destination = destination,
                         request = activeRequest,
@@ -307,14 +281,6 @@ fun PlanningScreen(
                 }
 
                 Spacer(modifier = Modifier.height(24.dp))
-            }
-
-            // 提交校验的提示必须停在按钮上方可见区：放在滚动列表末尾时，
-            // 用户在底部点「启动」，提示却滚到屏幕外，表现成「点了没反应」。
-            errorText?.takeIf { phase == PlanPhase.FORM }?.let { message ->
-                Box(modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
-                    InlineBanner(text = message, bg = ErrorBg, fg = ErrorFg, icon = Icons.Filled.Warning)
-                }
             }
 
             PlanningFooter(

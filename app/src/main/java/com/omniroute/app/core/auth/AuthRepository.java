@@ -33,7 +33,7 @@ import retrofit2.Response;
 
 /**
  * 鉴权仓库：登录/注册/刷新/登出，以及 401 触发的单飞刷新。
- * 刷新失败会清空本地会话并通过 {@link SessionExpiredListener} 通知 UI 回到登录页。
+ * 服务端拒绝刷新时清空本地会话并通过 {@link SessionExpiredListener} 通知 UI 回到登录页。
  *
  * <p>方法均为阻塞调用，调用方需要放在后台线程（OkHttp 要求在非主线程执行同步请求）。
  */
@@ -79,7 +79,8 @@ public final class AuthRepository {
         if (loggedInUser == null) {
             throw new ApiException(AppStrings.get(R.string.auth_response_missing_user));
         }
-        tokenStore.save(body.getAccessToken(), body.getRefreshToken());
+        tokenStore.save(body.getAccessToken(), body.getRefreshToken(), loggedInUser.getId());
+        networkInterrupted = false;
         publishUser(loggedInUser);
         return loggedInUser;
     }
@@ -109,8 +110,14 @@ public final class AuthRepository {
         return message;
     }
 
-    /** 启动时静默刷新：有 refresh token 才尝试，失败即回登录页。 */
+    /** Only an interrupted refresh may reveal this installation's read-only travel copy. */
+    private volatile boolean networkInterrupted;
+    public String getOfflineOwner() {
+        return networkInterrupted ? tokenStore.offlineOwner() : null;
+    }
+
     public boolean refreshSilent() {
+        networkInterrupted = false;
         String refreshToken = tokenStore.currentRefreshToken();
         if (refreshToken == null || refreshToken.trim().isEmpty()) {
             return false;
@@ -309,18 +316,26 @@ public final class AuthRepository {
         try {
             response = apiClient.getAuthApi().refresh(new RefreshRequest(refreshToken)).execute();
         } catch (IOException e) {
-            response = null;
+            networkInterrupted = true;
+            return null;
         }
+        if (response.code() >= 500 || response.code() == 408 || response.code() == 429) {
+            networkInterrupted = true;
+            return null;
+        }
+        networkInterrupted = false;
         return applyAuthResponse(response);
     }
 
     private String applyAuthResponse(Response<AuthResponse> response) {
-        if (response == null || !response.isSuccessful() || response.body() == null) {
+        if (response == null || !response.isSuccessful() || response.body() == null
+                || response.body().getUser() == null || response.body().getAccessToken() == null
+                || response.body().getAccessToken().trim().isEmpty()) {
             clearSessionAndNotify();
             return null;
         }
         AuthResponse body = response.body();
-        tokenStore.save(body.getAccessToken(), body.getRefreshToken());
+        tokenStore.save(body.getAccessToken(), body.getRefreshToken(), body.getUser().getId());
         publishUser(body.getUser());
         return body.getAccessToken();
     }

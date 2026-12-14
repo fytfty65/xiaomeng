@@ -97,12 +97,13 @@ public final class TripItinerary {
             day = fallbackDay;
         }
         double[] coordinate = RouteNode.coordinateOf(route);
+        RouteNode stop = RouteNode.parse(route, day);
         Item item = new Item(
                 name,
                 text(route, "type"),
                 route.has("duration_minutes") ? integer(route, "duration_minutes") : integer(route, "duration_min"),
                 bool(route, "estimated"),
-                text(route, "price_label"),
+                stop == null ? null : PriceEvidenceKt.costForDisplay(stop),
                 firstText(route, "official_url", "booking_url", "url"),
                 text(route, "time"),
                 firstText(route, "desc", "note"),
@@ -116,6 +117,7 @@ public final class TripItinerary {
             items = new ArrayList<>();
             byDay.put(day, items);
         }
+        item.visitKey = text(route, "omni_visit");
         items.add(item);
     }
 
@@ -211,6 +213,8 @@ public final class TripItinerary {
 
     /** 一天中的一个安排节点（主题/交通/住宿/餐饮等）。 */
     public static final class Item {
+        private String visitKey;
+        public String getVisitKey() { return visitKey == null || visitKey.isEmpty() ? name : visitKey; }
 
         private final String name;
         private final String type;

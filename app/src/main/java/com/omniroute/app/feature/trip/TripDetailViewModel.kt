@@ -39,6 +39,7 @@ internal data class TripDetailUiState(
     val checked:String?=null,
     val checkedAt:String="",
     val trip: TripPlanDto? = null,
+    val offlineTrip: TripPlanDto? = null,
     val journeyProgress: ExecutionSummaryDto? = null,
     val budgetProgress: BudgetSummaryDto? = null,
     val loading: Boolean = true,
@@ -78,7 +79,7 @@ internal class TripDetailViewModel(
     private val bookingStore = TripBookingStore(context)
     private var toolsJob: Job? = null
 
-    /** 进程重建后动作面板的目标节点只存名称，等行程拉回后再从 content 解析。 */
+    /** 进程重建后动作面板的目标节点保存节点标识，等行程拉回后再从 content 解析。 */
     private var pendingActionItemName: String? = null
 
     private val _state = MutableStateFlow(initialState())
@@ -109,13 +110,20 @@ internal class TripDetailViewModel(
         viewModelScope.launch {
             val local=withContext(Dispatchers.IO){ RouteDatabase.open(context).get(container.authRepository.user?.id.orEmpty(),tripId) }
             if(local!=null)_state.update{it.copy(pending=SyncResult(local))}
+            val owner = container.authRepository.user?.id
             val outcome = withContext(Dispatchers.IO) {
                 runCatching { container.planningRepository.getTrip(tripId) }
             }
             outcome.onSuccess { trip -> onTripLoaded(trip) }
                 .onFailure { error ->
+                    val cached = if (error.cause is java.io.IOException && !owner.isNullOrBlank()) {
+                        withContext(Dispatchers.IO) {
+                            com.omniroute.app.core.auth.TravelVault(context).trips(owner).find { it.id == tripId }
+                        }
+                    } else null
                     _state.update {
                         it.copy(
+                            offlineTrip = cached?.takeIf { owner == container.authRepository.user?.id },
                             loading = false,
                             errorText = error.message
                                 ?: context.getString(R.string.trip_sync_failed),
@@ -211,7 +219,7 @@ internal class TripDetailViewModel(
     }
 
     fun openItem(day: Int, item: TripItinerary.Item) {
-        pendingActionItemName = item.name
+        pendingActionItemName = item.visitKey
         _state.update { it.copy(actionDay = day, actionItem = item) }
     }
 
@@ -224,7 +232,7 @@ internal class TripDetailViewModel(
     fun toggleBooked(): Boolean {
         val current = _state.value
         val item = current.actionItem ?: return false
-        val nowBooked = bookingStore.toggle(tripId, current.actionDay, item.name.orEmpty())
+        val nowBooked = bookingStore.toggle(tripId, current.actionDay, item.name.orEmpty(), item.visitKey)
         _state.update { it.copy(bookingMarks = bookingStore.marks(tripId)) }
         return nowBooked
     }
@@ -325,7 +333,7 @@ internal class TripDetailViewModel(
 
     private fun onTripLoaded(trip: TripPlanDto) {
         _state.update { state ->
-            var next = state.copy(trip = trip, loading = false, errorText = null)
+            var next = state.copy(trip = trip, offlineTrip = null, loading = false, errorText = null)
             // 进程重建时路线编辑页还开着：从恢复出来的 content 重建节点与备注。
             if (next.editorOpen && next.editorNodes.isEmpty()) {
                 val nodes = TripContentEditor.readNodes(trip.content)
@@ -344,7 +352,7 @@ internal class TripDetailViewModel(
                 val item = TripItinerary.parse(trip.content).days
                     .firstOrNull { it.dayNumber == next.actionDay }
                     ?.items
-                    ?.firstOrNull { it.name == name }
+                    ?.firstOrNull { it.visitKey == name || it.name == name }
                 next = next.copy(actionItem = item)
                 pendingActionItemName = null
             }
@@ -398,7 +406,7 @@ private fun TripDetailUiState.toPersisted(): PersistedTripDetailState {
         editorNodes = editorNodes.takeIf { it.isNotEmpty() },
         editorNotes = editorNotes,
         actionDay = actionDay,
-        actionItemName = actionItem?.name,
+        actionItemName = actionItem?.visitKey,
     )
 }
 

@@ -1,6 +1,9 @@
 package com.omniroute.app
 
 import android.Manifest
+import com.omniroute.app.core.auth.TravelVault
+import com.omniroute.app.feature.trip.OfflineLibrary
+import com.omniroute.app.core.network.dto.TripPlanDto
 import android.animation.ValueAnimator
 import android.app.ActivityManager
 import android.graphics.RectF
@@ -9,6 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import com.omniroute.app.core.ui.LocalLaunchOverlayVisible
 import com.omniroute.app.ui.LocalLaunchTime
+import com.omniroute.app.ui.LaunchMotion
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -50,7 +54,8 @@ class MainActivity : ComponentActivity() {
         val systemSplash = installSplashScreen()
         super.onCreate(savedInstanceState)
         val cold = SplashMarker.claim()
-        val reducedMotion = !ValueAnimator.areAnimatorsEnabled() || getSystemService(ActivityManager::class.java).isLowRamDevice
+        val animate = ValueAnimator.areAnimatorsEnabled()
+        val reducedMotion = !animate || getSystemService(ActivityManager::class.java).isLowRamDevice
         pendingLaunchPermission = cold
         var handoff by mutableStateOf(false)
         var systemIcon by mutableStateOf<RectF?>(null)
@@ -68,9 +73,24 @@ class MainActivity : ComponentActivity() {
         if (!cold && (savedInstanceState == null || savedInstanceState.getBoolean("pendingLaunchPermission"))) requestLocalNetworkPermission()
         // Start the existing session check while Android is still displaying the system icon.
         var restoredSession by mutableStateOf<Boolean?>(null)
-        lifecycleScope.launch {
-            restoredSession = withContext(Dispatchers.IO) { container.authRepository.refreshSilent() }
+        var shelf by mutableStateOf<Pair<String, List<TripPlanDto>>?>(null)
+        var checking by mutableStateOf(false)
+        fun restore() {
+            if (checking) return
+            checking = true
+            lifecycleScope.launch {
+                val (online, copy) = withContext(Dispatchers.IO) {
+                    val ok = container.authRepository.refreshSilent()
+                    val owner = if (ok) null else container.authRepository.offlineOwner
+                    val routes = owner?.let { TravelVault(applicationContext).trips(it) }.orEmpty()
+                    ok to if (owner != null && routes.isNotEmpty()) owner to routes else null
+                }
+                shelf = copy
+                restoredSession = online
+                checking = false
+            }
         }
+        restore()
         enableEdgeToEdge()
         setContent {
             // 季节来自登录页的选择并持久化；未选过则按当前月份。
@@ -84,13 +104,18 @@ class MainActivity : ComponentActivity() {
             ) {
                 // 冷启动启动动画：遮罩覆盖在导航内容之上，App 在背后并行初始化。
                 var showSplash by remember { mutableStateOf(cold) }
-                val elapsed = remember { mutableFloatStateOf(if (cold) 0f else 1100f) }
+                val elapsed = remember { mutableFloatStateOf(if (cold) 0f else LaunchMotion.END) }
                 Box {
                     CompositionLocalProvider(
                         LocalLaunchOverlayVisible provides showSplash,
-                        LocalLaunchTime provides { if (reducedMotion) 1100f else elapsed.floatValue },
+                        LocalLaunchTime provides { if (reducedMotion) LaunchMotion.END else elapsed.floatValue },
                     ) {
-                        AppNavHost(
+                        val cache = shelf
+                        if (cache != null) {
+                            OfflineLibrary(cache.first, cache.second, checking, ::restore) {
+                                shelf = null
+                            }
+                        } else AppNavHost(
                             container = container,
                             restoredSession = restoredSession,
                             season = season,
@@ -102,9 +127,10 @@ class MainActivity : ComponentActivity() {
                     }
                     if (showSplash) {
                         OmniRouteSplash(
-                            season = season, simple = reducedMotion, handoff = handoff, iconBounds = systemIcon, elapsed = elapsed,
+                            season = season, simple = reducedMotion, motionEnabled = animate,
+                            handoff = handoff, iconBounds = systemIcon, elapsed = elapsed,
                             onFinished = {
-                                elapsed.floatValue = 1100f
+                                elapsed.floatValue = LaunchMotion.END
                                 pendingLaunchPermission = false
                                 requestLocalNetworkPermission()
                                 showSplash = false

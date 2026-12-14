@@ -1,6 +1,7 @@
 package com.omniroute.app.feature.plan
 
 import android.content.Context
+import com.omniroute.app.core.auth.TravelVault
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -50,10 +51,15 @@ internal data class PlanningUiState(
     val travelers: Int = 2,
     val budget: String = "",
     val preferences: Set<String> = emptySet(),
+    val transport: String = "",
+    val mustSee: String = "",
     val chatText: String = "",
     val chatHint: String? = null,
     val chatParsing: Boolean = false,
     val chatParsed: ParsedIntent? = null,
+    val draft: PlanDraft? = null,
+    val writingDraft: Boolean = false,
+    val draftNotice: String? = null,
     val room: RoomSession? = null,
     val preparing: Boolean = false,
     val errorText: String? = null,
@@ -108,6 +114,8 @@ internal class PlanningViewModel(
 
     private val gson = Gson()
 
+    private val vault = TravelVault(context)
+    private val owner = container.authRepository.user?.id.orEmpty()
     private var session: PlanningStreamRepository.Session? = null
 
     private val _state = MutableStateFlow(initialState())
@@ -124,6 +132,12 @@ internal class PlanningViewModel(
             handle[KEY_QUICK_STARTED] = true
             submit()
         }
+        viewModelScope.launch {
+            val draft = withContext(Dispatchers.IO) {
+                runCatching { gson.fromJson(vault.read(owner, "plan-draft"), PlanDraft::class.java) }.getOrNull()
+            }
+            if (draft != null) update { if (it.draft == null) it.copy(draft = draft) else it }
+        }
         // 恢复出来的结果需要重建候选详情快照，否则点卡片会落到「方案已过期」。
         _state.value.result?.let { putCandidateDetails(it) }
         viewModelScope.launch {
@@ -135,6 +149,34 @@ internal class PlanningViewModel(
     }
 
     /** 表单字段：所有修改都走这里，页面不再持有可变状态。 */
+    fun saveDraft() {
+        val current = _state.value
+        if (current.writingDraft) return
+        val draft = current.draftSnapshot()
+        update { it.copy(writingDraft = true, draftNotice = null) }
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    check(owner.isNotBlank() && owner == container.authRepository.user?.id)
+                    vault.write(owner, "plan-draft", gson.toJson(draft))
+                }.isSuccess
+            }
+            update {
+                it.copy(writingDraft = false, draft = if (saved) draft else it.draft,
+                    draftNotice = if (saved) "草稿已保存到本机" else "草稿保存失败，请检查设备存储")
+            }
+        }
+    }
+
+    fun clearDraftNotice() = update { it.copy(draftNotice = null) }
+
+    fun restoreDraft() = update { current ->
+        current.draft?.let { it.restore(current) } ?: current
+    }
+
+    fun onDetails(transport: String, places: String) =
+        update { it.copy(transport = transport, mustSee = places.trim()) }
+
     fun onChatTextChange(value: String) {
         if (value.length <= 200) {
             // 描述改了，之前的解析结果就不再可信，交给用户重新解析。
@@ -312,7 +354,7 @@ internal class PlanningViewModel(
             current.days,
             current.travelers,
             current.budget.trim().toIntOrNull() ?: 0,
-            current.preferences.toList(),
+            current.tripPreferences(),
         )
         viewModelScope.launch {
             val roomResult = withContext(Dispatchers.IO) {
@@ -694,6 +736,8 @@ internal class PlanningViewModel(
             travelers = saved.travelers,
             budget = saved.budget,
             preferences = saved.preferences.toSet(),
+            transport = saved.transport,
+            mustSee = saved.mustSee,
             chatText = saved.chatText,
             chatHint = saved.chatHint,
             chatParsed = saved.chatParsed,
@@ -733,6 +777,8 @@ private data class PersistedPlanningState(
     val travelers: Int = 2,
     val budget: String = "",
     val preferences: List<String> = emptyList(),
+    val transport: String = "",
+    val mustSee: String = "",
     val chatText: String = "",
     val chatHint: String? = null,
     val chatParsed: ParsedIntent? = null,
@@ -771,6 +817,8 @@ private fun PlanningUiState.toPersisted(): PersistedPlanningState {
         travelers = travelers,
         budget = budget,
         preferences = preferences.toList(),
+        transport = transport,
+        mustSee = mustSee,
         chatText = chatText,
         chatHint = chatHint,
         chatParsed = chatParsed,
@@ -793,4 +841,28 @@ private fun PlanningUiState.toPersisted(): PersistedPlanningState {
         notes = notes,
         hasUnsavedEdits = hasUnsavedEdits,
     )
+}
+
+/** Deliberately excludes user identity, collaboration session, server responses and edits. */
+internal data class PlanDraft(
+    val destination: String, val origin: String, val startDate: String, val days: Int,
+    val travelers: Int, val budget: String, val preferences: List<String>,
+    val transport: String, val mustSee: String, val chatText: String,
+) {
+    fun restore(current: PlanningUiState) = current.copy(
+        destination = destination, origin = origin, startDate = startDate, days = days.coerceIn(1, 30),
+        travelers = travelers.coerceIn(1, 20), budget = budget, preferences = preferences.toSet(),
+        transport = transport, mustSee = mustSee, chatText = chatText, chatHint = null,
+        chatParsed = null, errorText = null, draftNotice = "已载入草稿，请核对日期",
+    )
+}
+
+internal fun PlanningUiState.draftSnapshot() = PlanDraft(
+    destination, origin, startDate, days, travelers, budget, preferences.toList(), transport, mustSee, chatText,
+)
+
+internal fun PlanningUiState.tripPreferences() = buildList {
+    addAll(preferences)
+    if (transport.isNotBlank()) add("交通偏好：$transport")
+    if (mustSee.isNotBlank()) add("必去地点：$mustSee")
 }

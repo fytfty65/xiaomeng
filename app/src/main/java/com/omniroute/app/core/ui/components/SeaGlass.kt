@@ -166,7 +166,7 @@ internal fun SeaButton(
     val p = sea
     val ink = if (primary) Color.White else SeaInk
     val shape = RoundedCornerShape(13.dp)
-    val trailing = label.endsWith("↗")
+    val trailing = label.endsWith("↗") || label.endsWith("→")
     val glow = p.blue.copy(.15f)
     val pressed by
         androidx.compose.animation.animateColorAsState(
@@ -220,7 +220,7 @@ internal fun SeaButton(
             Spacer(Modifier.width(6.dp))
         }
         Text(
-            label.removeSuffix("↗").trimEnd(),
+            label.removeSuffix("↗").removeSuffix("→").trimEnd(),
             Modifier.weight(1f, fill = false),
             color = ink,
             fontSize = if (primary) 17.sp else 15.sp,
@@ -230,7 +230,7 @@ internal fun SeaButton(
         )
         if (trailing || symbol == "check") {
             Spacer(Modifier.width(if (primary) 9.dp else 4.dp))
-            LineIcon(if (trailing) "arrow" else "check", ink, if (primary) 18 else 14)
+            LineIcon(if (label.endsWith("→")) "forward" else if (trailing) "arrow" else "check", ink, if (primary) 18 else 14)
         }
     }
 }
@@ -296,6 +296,10 @@ internal fun Modifier.stopStem(x: Dp, first: Boolean, last: Boolean, dashed: Boo
 
 private val lines =
     mapOf(
+        "calendar" to "M4 5H20V21H4ZM4 10H20M8 2V7M16 2V7M8 14H10M14 14H16M8 17H10",
+        "scan" to "M3 9V4H8M16 4H21V9M21 15V20H16M8 20H3V15M3 12H21M8 8H16M8 16H16",
+        "stay" to "M2 6V20M22 20V12H2M6 12V9H10V12M13 12V8H20V12M2 16H22",
+        "forward" to "M4 12H20M13 5L20 12L13 19",
         "back" to "M20 12H4M11 5L4 12L11 19",
         "arrow" to "M5 19L19 5M6 5H19V18",
         "next" to "M9 5L16 12L9 19",

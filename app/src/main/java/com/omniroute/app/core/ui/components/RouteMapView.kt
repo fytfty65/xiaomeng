@@ -1,5 +1,7 @@
 package com.omniroute.app.core.ui.components
 
+import com.omniroute.app.core.planning.connection
+
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
@@ -751,12 +753,12 @@ private fun DrawScope.drawRouteOverlay(
             drawPath(
                 path = path,
                 color = color.copy(alpha = 0.22f * alpha),
-                style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round),
+                style = Stroke(width = 5.dp.toPx(), cap = StrokeCap.Round, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(),9.dp.toPx()))),
             )
             drawPath(
                 path = path,
                 color = color.copy(alpha = alpha),
-                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(),9.dp.toPx()))),
             )
         }
 
@@ -930,7 +932,7 @@ private fun latFromMercatorY(y: Double, worldSize: Double): Double {
 }
 
 /** 停靠点在图上的稳定标识：天数 + 时间 + 名称 + 坐标。 */
-private fun RouteNode.routeKey(): String = "$day|$time|$name|$lng,$lat"
+private fun RouteNode.routeKey(): String = "$visitKey|$time|$lng,$lat"
 
 /** 两停靠点之间的球面距离（米）。 */
 fun routeLegMeters(from: RouteNode, to: RouteNode): Double {
@@ -947,20 +949,9 @@ fun routeLegMeters(from: RouteNode, to: RouteNode): Double {
     return 2 * earthRadius * Math.asin(Math.sqrt(a.coerceIn(0.0, 1.0)))
 }
 
-/** 路段展示文案：距离 + 步行耗时估算，明确标注为估算值。 */
-fun routeLegText(context: Context, from: RouteNode, to: RouteNode): String {
-    val meters = routeLegMeters(from, to) * 1.25
-    if (meters <= 0.0) {
-        return context.getString(R.string.map_coord_missing)
-    }
-    val distance = if (meters >= 1000) {
-        String.format(Locale.US, context.getString(R.string.map_distance_km), meters / 1000.0)
-    } else {
-        String.format(Locale.US, context.getString(R.string.map_distance_m), meters)
-    }
-    val minutes = max(2, (meters / 1000.0 / 4.5 * 60).roundToInt())
-    return context.getString(R.string.map_leg_text, distance, minutes)
-}
+/** Coordinates describe order only. They do not establish a navigable path. */
+fun routeLegText(@Suppress("UNUSED_PARAMETER") context: Context, from: RouteNode, to: RouteNode): String =
+    from.connection(to)
 
 // Compress chroma in the map layer only. Routes, labels and controls retain full contrast.
 private val chartTint = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
@@ -976,14 +967,17 @@ private fun DrawScope.drawSeaPath(layer:RouteLayer,markers:Map<String,Offset>,pr
         nodes.zipWithNext().forEach { (a,b)->
             if(a.day==b.day && a.hasCoordinate() && b.hasCoordinate()){
                 drawLine(ink,project(a),project(b),width.dp.toPx(),StrokeCap.Round,
-                    if(ghost) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(),6.dp.toPx())) else null)
+                    androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                        if (ghost) floatArrayOf(2.dp.toPx(), 6.dp.toPx())
+                        else floatArrayOf(8.dp.toPx(), 9.dp.toPx())
+                    ))
             }
         }
     }
-    trace(layer.stops,Color(0x25305261),10f)
-    trace(layer.stops,Color.White.copy(.96f),8f)
+    trace(layer.stops,Color(0x25305261),6f)
+    trace(layer.stops,Color.White.copy(.96f),5f)
     layer.original?.let { trace(it,layer.color.copy(.55f),3f,true) }
-    trace(layer.stops, color, 4.6f)
+    trace(layer.stops, color, 3.2f)
     val paint=android.graphics.Paint(1).apply {
         this.color=android.graphics.Color.WHITE
         typeface=android.graphics.Typeface.DEFAULT_BOLD

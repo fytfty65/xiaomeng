@@ -63,6 +63,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.omniroute.app.R
 import com.omniroute.app.core.ui.theme.JourneySeason
+import com.omniroute.app.ui.launchIsland
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.sin
@@ -142,7 +143,7 @@ internal fun LoginLanding(
                 val viewport = maxHeight
                 Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).heightIn(min = viewport)
                     .padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().launchIsland(820).padding(horizontal = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                         OmniSeasonLogo(season = selected, diameter = 25.dp, tint = skyInk)
                         Text("OMNIROUTE", Modifier.weight(1f).padding(start = 8.dp), color = skyInk,
                             fontSize = 15.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 1.8.sp)
@@ -166,7 +167,7 @@ internal fun LoginLanding(
                         }) { _, dx -> drag += dx }
                     })
                     Column {
-                        Column(Modifier.padding(start = 10.dp, end = 6.dp)) {
+                        Column(Modifier.launchIsland(865).padding(start = 10.dp, end = 6.dp)) {
                             AnimatedContent(selected, transitionSpec = { (fadeIn(tween(260, 80)) + slideInVertically { it / 3 }) togetherWith fadeOut(tween(150)) }, label = "chapter") { s ->
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text("0${s.ordinal + 1} / ${s.name.uppercase()}   ·   ${stringResource(s.labelRes)} · ${chapters[s.ordinal]}",
@@ -181,7 +182,7 @@ internal fun LoginLanding(
                         }
                         Spacer(Modifier.height(20.dp))
                         val shape = RoundedCornerShape(26.dp)
-                        Column(Modifier.fillMaxWidth().clip(shape).background(glass).border(.8.dp, Brush.verticalGradient(
+                        Column(Modifier.fillMaxWidth().launchIsland(940).clip(shape).background(glass).border(.8.dp, Brush.verticalGradient(
                             listOf(Color.White.copy(alpha = .36f), Color.White.copy(alpha = .09f))), shape).padding(14.dp),
                             horizontalAlignment = Alignment.CenterHorizontally) {
                             Row(Modifier.fillMaxWidth().selectableGroup(),horizontalArrangement = Arrangement.spacedBy(7.dp)) {

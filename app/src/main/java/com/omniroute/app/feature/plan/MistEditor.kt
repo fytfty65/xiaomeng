@@ -404,7 +404,7 @@ internal fun MistEditor(
                             else Spacer(Modifier.width(12.dp))
                         }
                         if (hint != null) {
-                            val long = (n.walk(hint) ?: 0) > 35
+                            val long = com.omniroute.app.core.ui.components.routeLegMeters(n, hint) > 2100
                             Box(
                                 Modifier.fillMaxWidth().height(gap).stopStem(22.5.dp, false, false)
                             ) {
@@ -415,9 +415,7 @@ internal fun MistEditor(
                                         color = SeaMuted.copy(.17f),
                                     )
                                 Caption(
-                                    if (hint.transitMinutes > 0)
-                                        "预计通勤 " + hint.transitMinutes + " 分钟"
-                                    else n.connection(hint),
+                                    n.connection(hint),
                                     Modifier.padding(start = 44.dp)
                                         .align(Alignment.CenterStart)
                                         .requiredHeight(22.dp)

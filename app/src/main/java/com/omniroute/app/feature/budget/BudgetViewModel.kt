@@ -1,6 +1,11 @@
 package com.omniroute.app.feature.budget
 
 import android.content.Context
+import com.omniroute.app.core.auth.TravelVault
+import com.omniroute.app.core.planning.StayPlan
+import com.omniroute.app.core.planning.saveStay
+import com.omniroute.app.core.planning.stay
+import com.omniroute.app.core.planning.parseYuan
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -20,8 +25,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.math.BigDecimal
-import java.math.RoundingMode
 
 /** 分类汇总项，按金额从高到低。 */
 data class BudgetCategoryUi(
@@ -39,7 +42,7 @@ data class BudgetExpenseUi(
     val createdAt: String,
 )
 
-data class BudgetUiState(
+internal data class BudgetUiState(
     val loading: Boolean = true,
     val error: String? = null,
     val currency: String = "CNY",
@@ -59,6 +62,10 @@ data class BudgetUiState(
     val entryCategory: String? = null,
     val showSetBudget: Boolean = false,
     /** 规划阶段参考预算：目的地、天数与估算金额（元）。 */
+    val trip: com.omniroute.app.core.network.dto.TripPlanDto? = null,
+    internal val stay: StayPlan? = null,
+    val reserveReady: Boolean = false,
+    val editingReserve: Boolean = false,
     val destination: String = "",
     val days: Int = 0,
     val estimateYuan: Double? = null,
@@ -67,7 +74,7 @@ data class BudgetUiState(
     val hasBudget: Boolean get() = totalBudgetCents > 0
 }
 
-class BudgetViewModel(
+internal class BudgetViewModel(
     private val container: AppContainer,
     private val tripId: String,
     private val context: Context,
@@ -76,12 +83,53 @@ class BudgetViewModel(
     private val _state = MutableStateFlow(BudgetUiState())
     val state: StateFlow<BudgetUiState> = _state.asStateFlow()
 
+    private val vault = TravelVault(context)
+    private val owner = container.authRepository.user?.id.orEmpty()
+
     init {
+        reloadReserve()
         refresh()
         loadEstimate()
     }
 
     fun refresh() = load(silent = false)
+
+    fun reloadReserve() {
+        _state.update { it.copy(reserveReady = false) }
+        viewModelScope.launch {
+            val plan = withContext(Dispatchers.IO) { vault.stay(owner, tripId) }
+            _state.update { it.copy(stay = plan, reserveReady = true) }
+        }
+    }
+
+    fun editReserve(show: Boolean) {
+        if (!_state.value.submitting) _state.update { it.copy(editingReserve = show, actionError = null) }
+    }
+
+    fun saveReserve(other: String, buffer: String) {
+        val costs = parseYuan(other.ifBlank { "0" })
+        val fallback = parseYuan(buffer.ifBlank { "0" })
+        if (costs == null || fallback == null) {
+            _state.update { it.copy(actionError = "请填写有效金额，最多保留两位小数") }
+            return
+        }
+        if (_state.value.submitting) return
+        _state.update { it.copy(submitting = true, actionError = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    check(owner.isNotBlank() && owner == container.authRepository.user?.id)
+                    val current = vault.stay(owner, tripId) ?: StayPlan(nights = (_state.value.days - 1).coerceAtLeast(1))
+                    current.copy(other = costs, buffer = fallback).also { vault.saveStay(owner, tripId, it) }
+                }
+            }
+            result.onSuccess { saved ->
+                _state.update { it.copy(stay = saved, submitting = false, editingReserve = false, notice = "预留已保存到本机") }
+            }.onFailure {
+                _state.update { it.copy(submitting = false, actionError = "未能保存预留，请重试") }
+            }
+        }
+    }
 
     private fun load(silent: Boolean) {
         if (!silent) {
@@ -153,6 +201,7 @@ class BudgetViewModel(
                     val trip = container.planningRepository.getTrip(tripId)
                     val city = trip.destCity?.takeIf { it.isNotBlank() } ?: trip.title.orEmpty()
                     val days = if (trip.days > 0) trip.days else DEFAULT_DAYS
+                    _state.update { it.copy(trip = trip, destination = city, days = days) }
                     Triple(city, days, container.budgetRepository.predict(city, days))
                 }
             }
@@ -177,7 +226,7 @@ class BudgetViewModel(
     }
 
     fun submitBudget(amountYuan: String, currency: String) {
-        val cents = parseYuan(amountYuan)
+        val cents = parseYuan(amountYuan.trim())
         if (cents == null || cents <= 0) {
             _state.update { it.copy(actionError = context.getString(R.string.budget_error_amount)) }
             return
@@ -212,7 +261,7 @@ class BudgetViewModel(
     }
 
     fun submitExpense(category: String, amountYuan: String, note: String) {
-        val cents = parseYuan(amountYuan)
+        val cents = parseYuan(amountYuan.trim())
         if (cents == null || cents <= 0) {
             _state.update { it.copy(actionError = context.getString(R.string.budget_error_amount)) }
             return
@@ -285,7 +334,7 @@ class BudgetViewModel(
                     val summary = response.summary
                     if (summary == null) {
                         _state.update {
-                            it.copy(recognizing = false, actionError = context.getString(R.string.budget_ocr_fail))
+                            it.copy(recognizing = false, showAddExpense = true, actionError = context.getString(R.string.budget_ocr_fail))
                         }
                         return@onSuccess
                     }
@@ -324,18 +373,6 @@ class BudgetViewModel(
     fun clearNotice() = _state.update { it.copy(notice = null) }
 
     fun clearActionError() = _state.update { it.copy(actionError = null) }
-
-    /** 元 → 分，四舍五入，拒绝负数与非法输入。 */
-    private fun parseYuan(text: String): Long? {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return null
-        return runCatching {
-            BigDecimal(trimmed)
-                .movePointRight(2)
-                .setScale(0, RoundingMode.HALF_UP)
-                .toLong()
-        }.getOrNull()
-    }
 
     companion object {
         private const val DEFAULT_DAYS = 3

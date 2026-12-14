@@ -20,6 +20,10 @@ public final class RouteNode {
     private final int day;
     // Occurrence in the original document, not an index into the reordered list.
     private Integer origin;
+    private String visitKey;
+    private String priceStatus;
+    public String getVisitKey() { return visitKey == null || visitKey.isEmpty() ? day + ":" + name : visitKey; }
+    public String getPriceStatus() { return priceStatus == null ? "" : priceStatus; }
     private int durationMinutes;
     private int transitMinutes;
     private boolean locked;
@@ -30,6 +34,8 @@ public final class RouteNode {
     void setOrigin(int index) { origin = index; }
     private RouteNode carry(RouteNode copy) {
         copy.origin = origin;
+        copy.visitKey = visitKey;
+        copy.priceStatus = priceStatus;
         copy.durationMinutes = durationMinutes;
         copy.transitMinutes = transitMinutes;
         copy.locked = locked;
@@ -414,7 +420,9 @@ public final class RouteNode {
             day = fallbackDay;
         }
         List<String> tags = asStringList(obj.get("tags"));
-        boolean hotel = asBool(obj, "is_hotel")
+        String type = asString(obj, "type");
+        boolean hotel = asBool(obj, "is_hotel") || type.contains("住宿") || type.contains("酒店")
+                || type.equalsIgnoreCase("hotel") || type.equalsIgnoreCase("lodging")
                 || name.contains("酒店") || name.contains("民宿") || name.contains("客栈");
         for (String tag : tags) {
             if (tag.contains("住宿")) {
@@ -458,6 +466,8 @@ public final class RouteNode {
                 asString(obj, "trust_label"),
                 asString(obj, "trust_action"),
                 asString(obj, "trust_message"));
+        node.visitKey = asString(obj, "omni_visit");
+        node.priceStatus = firstNonEmpty(asString(obj, "price_status"), asString(obj, "cost_status"));
         node.durationMinutes = Math.max(0, asInt(obj, "duration_minutes", asInt(obj,"duration_min", 0)));
         node.transitMinutes = Math.max(0, asInt(obj, "travel_minutes", asInt(obj, "transit_minutes", 0)));
         node.locked = asBool(obj, "is_locked") || asBool(obj, "isLocked");

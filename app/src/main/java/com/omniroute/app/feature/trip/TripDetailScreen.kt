@@ -138,6 +138,15 @@ fun TripDetailScreen(
         }
         return
     }
+    val copy = state.offlineTrip
+    if (trip == null && copy != null && user.isNotBlank()) {
+        OfflineLibrary(user, listOf(copy), state.loading, viewModel::load, "返回行程", onBack)
+        return
+    }
+    if(panel == "stay" && trip != null) {
+        StayPlanner(container, trip, close = ::closePanel)
+        return
+    }
     if(state.editorOpen && trip!=null){
         RouteEditorScreen(city=trip.destCity,nodes=state.editorNodes,
             dayCount=maxOf(trip.days,state.editorNodes.maxOfOrNull{it.day}?:1,1),notes=state.editorNotes,
@@ -276,11 +285,17 @@ fun TripDetailScreen(
                             )
                         }
                     }
+                    item(key = "stay_and_checks") {
+                        Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            StayEntry(container, trip) { panel = "stay" }
+                            DepartureChecks(trip.content)
+                        }
+                    }
                     // 最多 30 天也只在可视范围内组合卡片；dayNumber 作为稳定 key 避免滚动时重建。
                     if (itinerary != null && itinerary.hasContent()) {
                         stickyHeader(key = "day_picker") {
                             Box(Modifier.fillMaxWidth().background(LocalAppPalette.current.surface)
-                                .then(if (listState.firstVisibleItemIndex >= 2) Modifier.statusBarsPadding() else Modifier)
+                                .then(if (listState.firstVisibleItemIndex >= 3) Modifier.statusBarsPadding() else Modifier)
                                 .padding(horizontal = 20.dp)) {
                                 Column {
                                     ItineraryDayPicker(itinerary.days.map { it.dayNumber }, selectedDay, { selectedDay = it }, overview = true)
@@ -301,7 +316,7 @@ fun TripDetailScreen(
                                     day = day,
                                     showEstimatedNote = false,
                                     isBooked = { item ->
-                                        state.bookingMarks.isBooked(day.dayNumber, item.name.orEmpty())
+                                        state.bookingMarks.isBooked(day.dayNumber, item.name.orEmpty(), item.visitKey)
                                     },
                                     onItemClick = { item -> panel="stop:"+day.dayNumber+":"+day.items.indexOf(item) },
                                 )
@@ -345,7 +360,7 @@ fun TripDetailScreen(
         TripItemActionSheet(
             item = item,
             city = trip.destCity,
-            isBooked = state.bookingMarks.isBooked(state.actionDay, item.name.orEmpty()),
+            isBooked = state.bookingMarks.isBooked(state.actionDay, item.name.orEmpty(), item.visitKey),
             onOpenBooking = {
                 val url = item.bookingUrl.orEmpty()
                 val ok = openExternal(context, url)

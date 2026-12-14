@@ -9,14 +9,15 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 internal val RouteNode.key
-    get() = "$day:$name"
-internal val RouteNode.stay
+    get() = visitKey
+internal val RouteNode.knownStay: Int?
     get() =
         durationMinutes.takeIf { it in 1..1440 }
             ?: run {
                 val times = clock.findAll(time).take(2).map { parseMinute(it.value)!! }.toList()
-                if (times.size == 2 && times[1] > times[0]) times[1] - times[0] else 45
+                if (times.size == 2 && times[1] > times[0]) times[1] - times[0] else null
             }
+internal val RouteNode.stay get() = knownStay ?: 45
 private val clock = Regex("""(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)""")
 
 internal fun parseMinute(value: String) =
@@ -28,11 +29,6 @@ internal val RouteNode.arrival
     get() = parseMinute(time)
 
 internal fun RouteNode.displayTime() = arrival?.let(::minuteText) ?: time.ifBlank { "待定" }
-
-internal fun RouteNode.walk(next: RouteNode) =
-    if (hasCoordinate() && next.hasCoordinate())
-        (routeLegMeters(this, next) / 60).roundToInt().coerceAtLeast(2)
-    else null
 
 /** Travel time belongs to the incoming leg, not the destination alone. */
 internal fun reviseLegs(before: List<RouteNode>, after: List<RouteNode>): List<RouteNode> {
@@ -51,12 +47,12 @@ internal fun reviseLegs(before: List<RouteNode>, after: List<RouteNode>): List<R
 }
 
 internal fun RouteNode.connection(next: RouteNode): String {
-    val minutes = walk(next) ?: return "交通待确认"
-    return when {
-        minutes > 150 -> "距离较远 · 建议乘车"
-        minutes > 35 -> "建议乘车 · 估算约 " + (minutes / 5 + 5) + " 分钟"
-        else -> "步行约 $minutes 分钟"
-    }
+    if (next.transitMinutes in 1..1440) return "计划通勤 " + next.transitMinutes + " 分钟"
+    if (!hasCoordinate() || !next.hasCoordinate()) return "交通待确认"
+    val metres = routeLegMeters(this, next)
+    val label = if (metres < 1000) "${metres.roundToInt()} 米"
+        else "%.1f 公里".format(Locale.ROOT, metres / 1000)
+    return "直线 $label · 用时待核对"
 }
 
 internal fun TripPlanDto.start(): LocalDate? =
@@ -92,7 +88,7 @@ internal fun shiftDay(
         if (i > index) {
             val prev = stops[i - 1]
             val travel =
-                n.transitMinutes.takeIf { it in 1..1440 } ?: prev.walk(n)?.takeIf { it <= 35 }
+                n.transitMinutes.takeIf { it in 1..1440 && prev.knownStay != null }
             if (travel != null)
                 remaining =
                     (remaining - (at - prev.arrival!! - prev.stay - travel).coerceAtLeast(0))
@@ -100,9 +96,10 @@ internal fun shiftDay(
         }
         if (remaining == 0) break
         if (fixed(n)) return rejected("「" + n.name + "」已锁定，还差 " + remaining + " 分钟。请缩短停留或先取消锁定。")
-        if (at + remaining >= 1440) return rejected("已跨过午夜，请在路线中调整所属日期。")
+        if (at + remaining >= 1440 || at + remaining + (n.knownStay ?: 0) > 1440 ||
+            clock.findAll(n.time).any { parseMinute(it.value)!! + remaining >= 1440 }) return rejected("已跨过午夜，请在路线中调整所属日期。")
         val newTime =
-            clock.replace(n.time) { minuteText((parseMinute(it.value)!! + remaining) % 1440) }
+            clock.replace(n.time) { minuteText(parseMinute(it.value)!! + remaining) }
         changed[i] = n.scheduled(newTime, n.durationMinutes, n.isLocked)
     }
     return Shift(changed, null, delay - remaining)
@@ -138,3 +135,18 @@ internal fun replaceDay(content: String, day: Int, replacements: List<RouteNode>
         ?.forEach { if (it.isJsonObject) it.asJsonObject.remove("routes") }
     return root.toString()
 }
+
+/** The server may only count stops with activity. Use the current itinerary as the denominator. */
+internal data class TripProgress(val total: Int, val visited: Int, val skipped: Int, val started: Boolean) {
+    val done = visited + skipped
+    val percent = if (total == 0) 0 else done * 100 / total
+    val phase = when {
+        total > 0 && done == total -> "completed"
+        started -> "in_progress"
+        else -> "planned"
+    }
+}
+
+internal fun tripProgress(statuses: List<String?>): TripProgress =
+    TripProgress(statuses.size, statuses.count { it == "visited" }, statuses.count { it == "skipped" },
+        statuses.any { it == "in_progress" || it == "delayed" || it == "visited" || it == "skipped" })

@@ -138,6 +138,9 @@ public final class TripContentEditor {
         }
 
         root.add("routes", routes);
+        List<Stored> written = new ArrayList<>();
+        appendRoutes(written, routes, 1);
+        assignVisitKeys(written);
         root.add("days", buildDays(root, maxDay));
         String safeCity = city == null ? "" : city.trim();
         if (!safeCity.isEmpty()) {
@@ -190,6 +193,34 @@ public final class TripContentEditor {
     }
 
     static List<Stored> collectStored(JsonObject root) {
+        List<Stored> stops = flatten(root);
+        assignVisitKeys(stops);
+        return stops;
+    }
+
+    // The server accepts day:name. Reserve the unsuffixed key for the original visit,
+    // and persist an occurrence discriminator so drag/reorder doesn't swap check-ins.
+    private static void assignVisitKeys(List<Stored> stops) {
+        java.util.Set<String> reserved = new java.util.HashSet<>();
+        for (Stored s : stops) {
+            String saved = textOrEmpty(s.json, "omni_visit");
+            if (!saved.isEmpty() && !reserved.add(saved)) s.json.remove("omni_visit");
+        }
+        for (Stored s : stops) {
+            String name = nameOf(s.json);
+            if (name.isEmpty() || !textOrEmpty(s.json, "omni_visit").isEmpty()) continue;
+            int day = integer(s.json, "day", s.fallbackDay);
+            String base = (day < 1 ? s.fallbackDay : day) + ":" + name;
+            if (base.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 180)
+                base = "visit:" + java.util.UUID.nameUUIDFromBytes(base.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            String key = base;
+            int occurrence = 1;
+            while (!reserved.add(key)) key = base + "#" + (++occurrence);
+            s.json.addProperty("omni_visit", key);
+        }
+    }
+
+    private static List<Stored> flatten(JsonObject root) {
         List<Stored> top = new ArrayList<>();
         appendRoutes(top, root.get("routes"), 1);
         JsonArray days = array(root, "days");

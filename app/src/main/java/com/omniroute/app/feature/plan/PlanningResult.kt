@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.omniroute.app.R
 import com.omniroute.app.core.planning.PlanRequest
 import com.omniroute.app.core.planning.PlanResult
+import com.omniroute.app.core.planning.costForDisplay
 import com.omniroute.app.core.planning.RouteNode
 import com.omniroute.app.core.ui.AppWidthClass
 import com.omniroute.app.core.ui.components.RouteMapView
@@ -518,7 +519,7 @@ private fun TimelineNode(
                     color = if (node.isEstimated) PlanTagBg else Color(0xFFE9F3EA),
                 ) {
                     Text(
-                        text = node.freshnessLabel(),
+                        text = if (node.isHotel) "住宿建议" else node.freshnessLabel(),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         color = if (node.isEstimated) Muted else Color(0xFF3F6B47),
@@ -529,7 +530,7 @@ private fun TimelineNode(
 
             val meta = buildList {
                 if (node.transport.isNotBlank()) add(node.transport)
-                if (node.costEstimate.isNotBlank()) add(node.costEstimate)
+                node.costForDisplay()?.let { add(it) }
                 if (node.openTime.isNotBlank()) add(node.openTime)
             }.distinct()
             if (meta.isNotEmpty()) {

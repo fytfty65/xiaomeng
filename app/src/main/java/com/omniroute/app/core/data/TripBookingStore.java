@@ -29,9 +29,14 @@ public final class TripBookingStore {
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
     }
 
-    /** 同一天的同名节点视为同一条；跨天同名分别记录。 */
+    /** 仅用于识别旧版预订标记。 */
     public static String nodeKey(int day, String name) {
         return day + "|" + (name == null ? "" : name.trim());
+    }
+
+    private static String storageKey(int day, String name, String visitKey) {
+        if (visitKey == null || visitKey.isEmpty() || visitKey.equals(name)) return nodeKey(day, name);
+        return visitKey.replaceFirst(":", "|");
     }
 
     /** 读取一次行程标记的只读快照，供界面渲染使用。 */
@@ -48,17 +53,18 @@ public final class TripBookingStore {
      *
      * @return 切换后的状态，true 表示已预订
      */
-    public boolean toggle(String tripId, int day, String name) {
-        String key = nodeKey(day, name);
+    public boolean toggle(String tripId, int day, String name, String visitKey) {
+        String key = storageKey(day, name, visitKey);
         String plainName = name == null ? "" : name.trim();
         Set<String> keys = new HashSet<>(
                 prefs.getStringSet(KEY_PREFIX + tripId, Collections.emptySet()));
         Set<String> legacy = new HashSet<>(
                 prefs.getStringSet(LEGACY_PREFIX + tripId, Collections.emptySet()));
 
-        boolean booked = keys.contains(key) || legacy.contains(plainName);
+        boolean first = key.equals(nodeKey(day, plainName));
+        boolean booked = keys.contains(key) || (first && legacy.contains(plainName));
         keys.remove(key);
-        legacy.remove(plainName);
+        if (first) legacy.remove(plainName);
         if (!booked) {
             keys.add(key);
         }
@@ -87,6 +93,11 @@ public final class TripBookingStore {
         Marks(Set<String> keys, Set<String> legacyNames) {
             this.keys = keys;
             this.legacyNames = legacyNames;
+        }
+
+        public boolean isBooked(int day, String name, String visitKey) {
+            String key = storageKey(day, name, visitKey);
+            return keys.contains(key) || (key.equals(nodeKey(day, name)) && legacyNames.contains(name.trim()));
         }
 
         public boolean isBooked(int day, String name) {

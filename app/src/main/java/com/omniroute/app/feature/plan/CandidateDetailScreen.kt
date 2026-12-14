@@ -460,7 +460,9 @@ private fun PriceMetricCard(
                 ) {
                     Text(
                         text = stringResource(
-                            if (detail.estimated) {
+                            if (detail.priceStatus == "unknown") {
+                                R.string.plan_detail_pending
+                            } else if (detail.estimated) {
                                 R.string.plan_detail_cost_estimated
                             } else {
                                 R.string.plan_detail_cost_realtime
@@ -483,7 +485,7 @@ private fun PriceMetricCard(
             )
 
             val range = detail.priceRange
-            if (range != null && range != priceText) {
+            if (detail.priceStatus != "unknown" && !range.isNullOrBlank() && range != priceText && range != "未提供") {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = stringResource(R.string.plan_detail_range, range),
@@ -752,6 +754,11 @@ private fun StickyVerificationFooter(
 
 /** 价格主文案：优先官方面价，其次区间价；都没有就不展示价格面板。 */
 private fun buildPriceText(detail: CandidateDetailData): String? {
+    if (detail.priceStatus == "unknown") return when {
+        detail.groupTitle.contains("住宿") || detail.name.contains("酒店") -> "房价待核实"
+        detail.priceLabel.isNullOrBlank() && detail.priceRange.isNullOrBlank() -> null
+        else -> "暂无可靠报价"
+    }
     val label = detail.priceLabel?.trim().orEmpty()
     if (label.isNotEmpty()) return label
     val range = detail.priceRange?.trim().orEmpty()

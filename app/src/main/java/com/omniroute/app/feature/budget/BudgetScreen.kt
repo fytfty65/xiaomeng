@@ -1,16 +1,10 @@
 package com.omniroute.app.feature.budget
 
-import com.omniroute.app.core.ui.components.FloatingTitle
 
-import com.omniroute.app.core.ui.theme.spatialIsland
-import com.omniroute.app.core.ui.theme.world
 
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.selection.selectable
-import com.omniroute.app.core.ui.theme.FolioSerif
-import com.omniroute.app.core.ui.theme.FolioDigits
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -19,16 +13,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
-import com.omniroute.app.core.ui.theme.inkFoil
 import com.omniroute.app.core.ui.theme.editionRim
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import com.omniroute.app.core.ui.theme.EditionSurface
-import com.omniroute.app.core.ui.theme.OmniSeasonLogo
-import com.omniroute.app.core.ui.theme.LocalJourneySeason
-import com.omniroute.app.core.ui.theme.edition
 import androidx.compose.foundation.Canvas
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import android.net.Uri
@@ -37,21 +25,6 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -59,9 +32,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -85,7 +55,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -95,7 +64,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.omniroute.app.AppContainer
 import com.omniroute.app.R
 import com.omniroute.app.core.ocr.ReceiptCache
-import com.omniroute.app.core.ui.components.CircleIconButton
+import com.omniroute.app.core.planning.*
+import com.omniroute.app.core.ui.components.*
+import androidx.compose.runtime.derivedStateOf
 import com.omniroute.app.core.ui.theme.LocalAppPalette
 import com.omniroute.app.core.ui.wheelScroll
 import kotlinx.coroutines.delay
@@ -113,12 +84,27 @@ fun BudgetScreen(
     tripId: String,
     onBack: () -> Unit,
 ) {
+    JournalTheme { BudgetContent(container, tripId, onBack) }
+}
+
+@Composable
+private fun BudgetContent(container: AppContainer, tripId: String, onBack: () -> Unit) {
     val context = LocalContext.current
     val viewModel: BudgetViewModel = viewModel(
         factory = BudgetViewModel.factory(container, tripId, context),
     )
     val state by viewModel.state.collectAsStateWithLifecycle()
     val palette = LocalAppPalette.current
+    var stayTab by rememberSaveable(tripId) { mutableStateOf<Int?>(null) }
+    val journey = state.trip
+    if (stayTab != null && journey != null) {
+        com.omniroute.app.feature.trip.StayPlanner(container, journey, initialTab = stayTab ?: 0) {
+            stayTab = null
+            viewModel.reloadReserve()
+            viewModel.refresh()
+        }
+        return
+    }
 
     LaunchedEffect(state.notice) {
         if (state.notice != null) {
@@ -154,170 +140,18 @@ fun BudgetScreen(
             ReceiptCache.newFile(context),
         )
         pendingCaptureUri = uri.toString()
-        takePictureLauncher.launch(uri)
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CircleIconButton(
-                icon = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = stringResource(R.string.common_back),
-                onClick = onBack,
-                background = palette.surface,
-                borderColor = palette.border,
-                tint = palette.ink,
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Box(Modifier.weight(1f)) { FloatingTitle(stringResource(R.string.budget_title)) }
-            if (!state.loading) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(palette.brand)
-                        .clickable(role = Role.Button, onClick = viewModel::openAddExpense)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.Add,
-                        contentDescription = null,
-                        tint = palette.onBrand,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.budget_add_expense),
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.onBrand,
-                    )
-                }
-            }
-        }
-
-        state.notice?.let { message ->
-            Banner(
-                text = message,
-                background = palette.brandTint,
-                foreground = palette.brand,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-            )
-        }
-
-        state.error?.let { message ->
-            Banner(
-                text = message,
-                background = palette.errorBg,
-                foreground = palette.errorFg,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-            )
-            TextButton(onClick = viewModel::refresh, modifier = Modifier.fillMaxWidth()) {
-                Text(text = stringResource(R.string.journey_retry), color = palette.brand)
-            }
-        }
-
-        val listState = rememberLazyListState()
-
-        when {
-            state.loading && !state.hasBudget && state.expenses.isEmpty() -> {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = palette.brand)
-                }
-            }
-
-            else -> LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .wheelScroll(listState),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    start = 20.dp,
-                    end = 20.dp,
-                    top = 6.dp,
-                    bottom = 30.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item(key = "overview") {
-                    LedgerCard(
-                        state = state,
-                        onEditBudget = viewModel::openSetBudget,
-                        onUseEstimate = { estimate -> viewModel.submitBudget(estimate.toString(), "CNY") },
-                    )
-                }
-                if (state.hasBudget) {
-                    if (state.categories.isNotEmpty()) {
-                        item(key = "categories") { CategoryCard(state = state) }
-                    }
-                    item(key = "advice") { AdviceCard(level = state.level) }
-                }
-
-                item(key = "ocr") {
-                    OcrEntryCard(
-                        enabled = !state.submitting && !state.recognizing,
-                        onClick = { showReceiptSource = true },
-                    )
-                }
-
-                item(key = "manual_entry") {
-                    Column(Modifier.fillMaxWidth().spatialIsland().padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Text("分类快记", color = palette.ink, fontSize = 20.sp, fontFamily = FolioSerif)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("餐饮", "交通", "住宿", "门票").forEachIndexed { i, label ->
-                                Column(Modifier.weight(1f).clickable(enabled = !state.submitting && !state.recognizing, role = Role.Button) {
-                                    viewModel.openCategorizedExpense(label)
-                                }.padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    CategoryGlyph(i)
-                                    Text(label, color = palette.ink, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp))
-                                }
-                            }
-                        }
-                        TextButton(onClick = viewModel::openAddExpense, enabled = !state.submitting && !state.recognizing) {
-                            Text("其他类别  →", color = palette.muted, fontSize = 12.sp)
-                        }
-                    }
-                }
-                if (state.expenses.isNotEmpty()) {
-                    item(key = "expenses_header") {
-                        Text(
-                            text = stringResource(R.string.budget_expenses_title, state.expenses.size),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.muted,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                    state.expenses.groupBy { it.createdAt.take(10) }.forEach { (date, expenses) ->
-                        if (date.isNotBlank()) item(key = "date_$date") {
-                            Text(date, color = palette.muted, fontFamily = FolioDigits, fontSize = 14.sp)
-                        }
-                        items(expenses, key = { "expense_${it.id}" }) { expense -> ExpenseRow(expense) }
-                    }
-                } else if (state.error == null) {
-                    item(key = "expenses_empty") {
-                        Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                            HorizontalDivider(color = palette.divider)
-                            Text("支出明细", color = palette.ink, fontFamily = FolioSerif, fontSize = 18.sp, modifier = Modifier.padding(top = 12.dp))
-                            Text(
-                                text = stringResource(R.string.budget_expenses_empty),
-                                fontSize = 12.sp,
-                                color = palette.muted,
-                                modifier = Modifier.padding(top = 4.dp),
-                            )
-                        }
-                    }
-                }
-            }
+        try {
+            takePictureLauncher.launch(uri)
+        } catch (_: android.content.ActivityNotFoundException) {
+            pendingCaptureUri = null
+            viewModel.discardReceipt(uri)
+            showReceiptSource = true
+            android.widget.Toast.makeText(context, "没有可用的相机，请从相册选择", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
+
+    TravelLedger(state, viewModel, onBack, openStay = { stayTab = it }, receipt = { showReceiptSource = true })
+    if (state.editingReserve) ReserveDialog(state, viewModel)
 
     if (showReceiptSource) {
         AlertDialog(
@@ -386,6 +220,8 @@ fun BudgetScreen(
     if (state.showSetBudget) {
         BudgetDialog(
             initialCurrency = state.currency,
+            initialCents = state.totalBudgetCents.takeIf { it > 0 }
+                ?: if (state.currency == "CNY") state.stay?.target?.takeIf { it > 0 } ?: journey?.plannedBudget() else null,
             estimate = state.estimateYuan,
             estimating = state.estimating,
             destination = state.destination,
@@ -409,9 +245,9 @@ private fun CategoryGlyph(index: Int) {
         when (index) {
             0 -> { for (x in listOf(4, 7, 10)) line(x, 3, x, 10)
                 line(4, 10, 10, 10); line(7, 10, 7, 22); line(18, 3, 18, 22); line(15, 13, 18, 13); line(15, 13, 18, 3) }
-            1 -> { drawRoundRect(palette.ink, Offset(4*u, 3*u), Size(16*u, 15*u), CornerRadius(3*u), style = stroke)
+            2 -> { drawRoundRect(palette.ink, Offset(4*u, 3*u), Size(16*u, 15*u), CornerRadius(3*u), style = stroke)
                 line(5, 11, 19, 11); line(8, 18, 5, 22); line(16, 18, 19, 22); line(8, 15, 9, 15); line(15, 15, 16, 15) }
-            2 -> { line(3, 5, 3, 21); line(3, 16, 21, 16); line(21, 12, 21, 21); line(4, 12, 21, 12)
+            1 -> { line(3, 5, 3, 21); line(3, 16, 21, 16); line(21, 12, 21, 21); line(4, 12, 21, 12)
                 drawCircle(palette.ink, 2*u, Offset(8*u, 9*u), style = stroke); line(13, 10, 20, 10) }
             else -> { drawRoundRect(palette.ink, Offset(2*u, 6*u), Size(20*u, 13*u), CornerRadius(2*u), style = stroke)
                 line(15, 7, 15, 9); line(15, 12, 15, 13); line(15, 16, 15, 18); line(5, 12, 10, 12) }
@@ -420,57 +256,273 @@ private fun CategoryGlyph(index: Int) {
 }
 
 @Composable
-private fun OcrEntryCard(enabled: Boolean, onClick: () -> Unit) {
-    val palette = LocalAppPalette.current
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = EditionSurface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+private fun TravelLedger(state: BudgetUiState, vm: BudgetViewModel, back: () -> Unit,
+                         openStay: (Int) -> Unit, receipt: () -> Unit) {
+    val p = sea
+    val list = rememberLazyListState()
+    val shaded by remember { derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 12 } }
+    val enabled = !state.recognizing && !state.submitting && !state.loading && state.reserveReady && state.error == null
+    val cny = state.currency == "CNY"
+    val stay = state.stay.takeIf { cny }
+    val linked = state.expenses.firstOrNull {
+        stay != null && it.id == stay.expenseId && stay.matches(it.id, it.amountCents, it.currency, it.category)
+    }
+    val allocation = (stay ?: StayPlan()).allocate(state.totalBudgetCents, state.spentCents, linked != null)
+    val trip = state.trip
+    var categories by rememberSaveable { mutableStateOf(false) }
+    JournalPage("旅行账本", shaded, back,
+        action = { SeaCircle("edit", "设置预算", dark = true) { if (enabled) vm.openSetBudget() } },
+        footer = {
+            state.notice?.let { Caption(it, Modifier.padding(20.dp, 5.dp), ink = p.deep) }
+            ActionRail {
+                SeaButton("拍小票", Modifier.weight(1f), false, "scan", enabled, receipt)
+                SeaButton("记一笔", Modifier.weight(1.9f), symbol = "plus", enabled = enabled,
+                    action = vm::openAddExpense)
+            }
+        }
     ) {
-        Row(
-            modifier = Modifier.heightIn(min = 92.dp).padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(55.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Brush.linearGradient(listOf(palette.brandTint, palette.tagBg))),
-                contentAlignment = Alignment.Center,
-            ) {
-                Canvas(Modifier.size(19.dp)) {
-                    val stroke = Stroke(1.4.dp.toPx())
-                    drawRoundRect(palette.brand, cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx()), style = stroke)
-                    drawCircle(palette.brand, radius = 3.6.dp.toPx(), style = stroke)
-                    drawLine(palette.brand, androidx.compose.ui.geometry.Offset(size.width * 0.69f, size.height * 0.23f),
-                        androidx.compose.ui.geometry.Offset(size.width * 0.81f, size.height * 0.23f), strokeWidth = 1.4.dp.toPx())
+        val coverHeight = (maxHeight * .37f).coerceIn(206.dp, 294.dp)
+        val body = Modifier.padding(horizontal = 20.dp)
+        val compact = maxWidth < 360.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f
+        LazyColumn(Modifier.fillMaxSize().wheelScroll(list), state = list,
+            contentPadding = PaddingValues(bottom = 25.dp)) {
+            item(key = "cover") {
+                JournalCover(coverHeight, framing = -.32f) { LedgerHero(state) }
+            }
+            if (state.error != null) {
+                item {
+                    Column(body.fillMaxWidth().glass().padding(15.dp)) {
+                        Text(state.error, color = SeaInk)
+                        TextButton(onClick = vm::refresh) { Text("重新加载账本") }
+                    }
+                }
+            } else if (state.loading || !state.reserveReady) {
+                item { Box(Modifier.fillMaxWidth().padding(36.dp), Alignment.Center) { CircularProgressIndicator(color = p.blue) } }
+            } else {
+                item(key = "allocation") {
+                    Column(body) {
+                        if (state.hasBudget) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                SeaTitle(if (cny) "余下的钱，怎么分？" else "账面收支", Modifier.weight(1f), 21, lines = 2)
+                                Text(if (cny) "调整预留" else "调整预算",
+                                    Modifier.clickable(enabled) { if (cny) vm.editReserve(true) else vm.openSetBudget() }
+                                        .padding(vertical = 12.dp),
+                                    fontSize = 13.sp, color = p.deep, fontWeight = FontWeight.SemiBold)
+                            }
+                            AllocationChart(state, allocation, linked != null)
+                        } else {
+                            SeaTitle("为这趟旅行定个预算", size = 22)
+                            Caption("已入账的支出会自动计入。", Modifier.padding(vertical = 10.dp))
+                            SeaButton("设置预算", Modifier.fillMaxWidth(), enabled = enabled, action = vm::openSetBudget)
+                        }
+                        if (state.hasBudget && state.level in listOf("warning", "over")) {
+                            Spacer(Modifier.height(12.dp))
+                            AdviceCard(state.level)
+                        }
+                        if (trip != null && trip.days > 1 && linked == null) {
+                            Row(Modifier.fillMaxWidth().padding(top = 12.dp).glass().clickable { openStay(0) }
+                                .padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                LineIcon("stay", p.deep)
+                                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                                    Text(stay?.name?.ifBlank { "住宿计划" } ?: "住宿计划", color = SeaInk,
+                                        fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Caption(when {
+                                        !cny -> "住宿计划暂以人民币单独试算"
+                                        stay?.order == null -> "选住处、算每晚额度或补充订单"
+                                        else -> "住宿已预留 · 已记账请关联支出"
+                                    }, size = 12)
+                                }
+                                LineIcon("next", p.deep, 16)
+                            }
+                        }
+                    }
+                }
+                item(key = "detail") {
+                    Row(body.padding(top = 22.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SeaTitle("支出明细", Modifier.weight(1f), 22)
+                        Caption("共 ${state.expenses.size} 笔")
+                    }
+                }
+                if (state.expenses.isEmpty()) item {
+                    Caption("还没有支出，可拍小票或手动记一笔。", body.padding(vertical = 12.dp))
+                }
+                items(state.expenses) { expense ->
+                    val matched = expense == linked
+                    Column(body.padding(bottom = 10.dp)) {
+                        Row(Modifier.fillMaxWidth().glass()
+                            .then(if (matched && trip != null && trip.days > 1) Modifier.clickable { openStay(2) } else Modifier)
+                            .padding(horizontal = 14.dp, vertical = 15.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+                            val index = EXPENSE_CATEGORIES.indexOf(expense.category)
+                            if (index in 0..3) CategoryGlyph(index)
+                            else LineIcon("wallet", p.deep, 22)
+                            Column(Modifier.weight(1f)) {
+                                SeaTitle(expense.note.ifBlank { expense.category.ifBlank { "其他支出" } }, size = 17, lines = 2)
+                                val detail = if (matched && stay != null) {
+                                    if (compact) "已关联住宿 ›" else "已关联订单 · ${stay.rooms} 间 × ${stay.nights} 晚  ›"
+                                } else {
+                                    listOf(expense.category, expense.createdAt.take(10))
+                                        .filter { it.isNotBlank() }.joinToString(" · ")
+                                }
+                                Caption(detail, Modifier.padding(top = 4.dp), size = 12)
+                            }
+                            Text(moneyText(expense.amountCents, expense.currency.ifBlank { state.currency }),
+                                color = SeaInk, fontSize = 15.sp, style = Numbers)
+                        }
+                        if (matched) Row(Modifier.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            LineIcon("check", p.deep, 16)
+                            Caption("  这笔住宿已入账，预留时不再扣除。", size = 12)
+                        }
+                    }
+                }
+                item(key = "categories") {
+                    Column(body) {
+                        if (state.categories.isNotEmpty()) {
+                            Row(Modifier.fillMaxWidth().clickable { categories = !categories }.padding(vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically) {
+                                SeaTitle("分类占比", Modifier.weight(1f), 19)
+                                Caption(if (categories) "收起" else "展开", ink = p.deep)
+                            }
+                            if (categories) CategoryCard(state)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        Caption("分类快记", size = 14)
+                        Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            EXPENSE_CATEGORIES.take(4).forEach { label ->
+                                JournalChoice(label, false, Modifier.weight(1f)) { if (enabled) vm.openCategorizedExpense(label) }
+                            }
+                        }
+                    }
                 }
             }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = stringResource(R.string.budget_ocr_title),
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = palette.ink,
-                )
-                Text(
-                    text = stringResource(R.string.budget_ocr_sub),
-                    fontSize = 11.sp,
-                    color = palette.muted,
-                )
-            }
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                contentDescription = null,
-                tint = palette.muted,
-                modifier = Modifier.size(16.dp),
-            )
         }
     }
+}
+
+@Composable
+private fun LedgerHero(state: BudgetUiState) {
+    val trip = state.trip
+    val date = trip?.start()
+    val location = trip?.destCity?.ifBlank { null } ?: "我的行程"
+    val range = when {
+        date != null -> date.shortDay() + " — " + date.plusDays(trip.days.coerceAtLeast(1) - 1L).shortDay()
+        state.days > 0 -> "${state.days} 天"
+        else -> "TRAVEL LEDGER"
+    }
+    JournalKicker("$location   /   $range")
+    Spacer(Modifier.height(11.dp))
+    if (state.loading || state.error != null) {
+        SeaTitle(if (state.loading) "正在读取账本" else "暂时无法更新", size = 25, ink = Color.White)
+        return
+    }
+    val ratio = if (state.totalBudgetCents > 0) state.spentCents.toFloat() / state.totalBudgetCents else 0f
+    val fill by androidx.compose.animation.core.animateFloatAsState(ratio.coerceIn(0f, 1f), label = "已用预算")
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Caption("已支出", ink = Color.White, size = 15)
+            val money = moneyText(state.spentCents, state.currency)
+            Text(money, color = Color.White, style = Numbers, fontSize = when {
+                money.length > 12 -> 22.sp
+                money.length > 9 -> 29.sp
+                else -> 41.sp
+            }, letterSpacing = (-.6).sp)
+        }
+        if (state.hasBudget) Box(Modifier.size(78.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.matchParentSize().padding(4.dp)) {
+                val stroke = Stroke(5.dp.toPx(), cap = StrokeCap.Round)
+                drawArc(Color.White.copy(.36f), -90f, 360f, false, style = stroke)
+                drawArc(if (ratio > 1f) Color(0xFFFFAB8F) else Color(0xFFFFE5AC), -90f, 360f * fill, false, style = stroke)
+            }
+            Text(if (ratio >= 10f) "999%+" else "${(ratio * 100).roundToInt()}%", color = Color.White,
+                fontSize = 17.sp, style = Numbers)
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        if (state.hasBudget) {
+            Caption("总预算 " + compactMoney(state.totalBudgetCents, state.currency), Modifier.weight(1f, fill = false), Color.White)
+            val balance = state.totalBudgetCents - state.spentCents
+            Caption((if (balance < 0) "已超支 " else "账面余额 ") + compactMoney(kotlin.math.abs(balance), state.currency),
+                Modifier.weight(1f, fill = false), Color.White)
+        } else Caption("尚未设定全程预算", ink = Color.White)
+    }
+}
+
+private fun compactMoney(amount: Long, currency: String) = moneyText(amount, currency).removeSuffix(".00")
+
+private data class Share(val label: String, val cost: Long, val tint: Color)
+
+@Composable
+private fun AllocationChart(state: BudgetUiState, plan: Allocation, linked: Boolean) {
+    val p = sea
+    val rows = buildList {
+        val category = state.categories.singleOrNull()?.name?.takeIf { it.isNotBlank() }
+        add(Share(if (category != null) "已记账 · $category" else "已记账", plan.spent, p.blue))
+        if (plan.outstanding > 0) add(Share("待付或未入账住宿", plan.outstanding, Color(0xFF8076B1)))
+        if (state.currency == "CNY") {
+            add(Share("后续餐饮、交通等", plan.other, androidx.compose.ui.graphics.lerp(p.blue, Color.White, .44f)))
+            add(Share("机动金", plan.buffer, Color(0xFFD9A56E)))
+        }
+    }
+    val pieces = rows + Share("剩余", plan.remaining, p.deep.copy(.13f))
+    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp).height(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        pieces.filter { it.cost > 0 }.forEach {
+            Spacer(Modifier.weight(it.cost.toFloat()).fillMaxHeight().background(it.tint, CircleShape))
+        }
+    }
+    rows.forEach { line ->
+        Row(Modifier.fillMaxWidth().heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+            Spacer(Modifier.size(8.dp).background(line.tint, CircleShape))
+            Text(line.label, Modifier.weight(1f).padding(horizontal = 9.dp), color = SeaInk, fontSize = 14.sp)
+            Text(compactMoney(line.cost, state.currency), color = SeaInk, fontSize = 15.sp, style = Numbers)
+        }
+    }
+    Tear(Modifier.padding(vertical = 11.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        val label = when {
+            plan.remaining < 0 -> "超出预算"
+            state.currency != "CNY" -> "账面余额"
+            state.days > 1 && !linked && state.stay?.order == null -> "预留后余额（住宿待核对）"
+            else -> "预留后可自由支配"
+        }
+        Text(label, Modifier.weight(1f), color = SeaInk, fontSize = 14.sp)
+        Text(moneyText(kotlin.math.abs(plan.remaining), state.currency), style = Numbers,
+            fontSize = 23.sp, color = if (plan.remaining < 0) Clay else p.deep)
+    }
+}
+
+
+@Composable
+private fun ReserveDialog(state: BudgetUiState, vm: BudgetViewModel) {
+    var other by rememberSaveable { mutableStateOf(state.stay?.other?.takeIf { it > 0 }?.let(::yuan).orEmpty()) }
+    var buffer by rememberSaveable { mutableStateOf(state.stay?.buffer?.takeIf { it > 0 }?.let(::yuan).orEmpty()) }
+    val dismiss = { vm.editReserve(false) }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { SeaTitle("调整预留", size = 22) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Caption("只填接下来要花的钱。住宿订单和已记账支出会单独计算，预留保存在本机。")
+                OutlinedTextField(
+                    value = other, onValueChange = { other = it }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    label = { Text("后续餐饮、交通等（元）") }, enabled = !state.submitting,
+                )
+                OutlinedTextField(
+                    value = buffer, onValueChange = { buffer = it }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    label = { Text("机动金（元）") }, enabled = !state.submitting,
+                )
+                state.actionError?.let { Text(it, color = Clay, fontSize = 13.sp) }
+            }
+        },
+        dismissButton = { TextButton(onClick = dismiss, enabled = !state.submitting) { Text("取消") } },
+        confirmButton = {
+            TextButton(onClick = { vm.saveReserve(other, buffer) }, enabled = !state.submitting) { Text("保存") }
+        },
+    )
 }
 
 @Composable
@@ -499,77 +551,6 @@ private fun RecognitionDialog() {
 }
 
 @Composable
-private fun LedgerCard(
-    state: BudgetUiState,
-    onEditBudget: () -> Unit,
-    onUseEstimate: (Int) -> Unit,
-) {
-    val style = LocalJourneySeason.current.edition
-    val white = Color(0xFFFDFBFA)
-    val sheen = when (state.level) {
-        "over" -> Color(0xFFFFA786)
-        "warning" -> Color(0xFFF3BF75)
-        else -> style.light
-    }
-    val shape = RoundedCornerShape(13.dp)
-    val ratio = state.ratio.coerceIn(0.0, 1.0).toFloat()
-    Column(
-        Modifier.fillMaxWidth().heightIn(min = 186.dp).spatialIsland().padding(19.dp),
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("旅行账本", color = white.copy(alpha = 0.82f), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Text(moneyText(state.spentCents, state.currency), color = white, fontFamily = FolioDigits,
-                    fontSize = 46.sp, lineHeight = 51.sp)
-                Text(if (state.hasBudget) "已支出 / ${moneyText(state.totalBudgetCents, state.currency)}"
-                    else "累计支出   ·   尚未设定总预算", color = white.copy(alpha = 0.84f), fontSize = 12.sp)
-            }
-            Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
-                Canvas(Modifier.matchParentSize().padding(4.dp)) {
-                    val stroke = Stroke(4.dp.toPx(), cap = StrokeCap.Round)
-                    drawArc(white.copy(alpha = 0.23f), -90f, 360f, false, style = stroke)
-                    if (ratio > 0f) drawArc(sheen, -90f, ratio * 360f, false, style = stroke)
-                }
-                if (state.hasBudget) {
-                    Text("${(state.ratio * 100).roundToInt()}%", color = white, fontFamily = FolioDigits, fontSize = 12.sp)
-                } else {
-                    OmniSeasonLogo(diameter = 34.dp, tint = white.copy(alpha = 0.75f))
-                }
-            }
-        }
-        if (state.hasBudget) {
-            Text(
-                text = stringResource(if (state.remainingCents >= 0) R.string.budget_remaining_label else R.string.budget_overrun_label)
-                    + "  " + moneyText(kotlin.math.abs(state.remainingCents), state.currency),
-                color = white, fontSize = 13.sp,
-            )
-            if (state.remainingCents >= 0 && state.days > 0) {
-                Text("按 ${state.days} 天均摊 · ${moneyText(state.remainingCents / state.days, state.currency)}/天",
-                    color = white.copy(alpha = 0.84f), fontSize = 11.sp)
-            }
-        }
-        Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Surface(onClick = onEditBudget, shape = CircleShape, color = white) {
-                Box(Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp), contentAlignment = Alignment.Center) {
-                    Text(stringResource(if (state.hasBudget) R.string.budget_edit_action else R.string.budget_set_action),
-                        color = style.deep, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-            if (!state.hasBudget) state.estimateYuan?.takeIf { it.isFinite() && it >= 1.0 && it <= Int.MAX_VALUE }
-                ?.roundToInt()?.let { estimate ->
-                    Surface(onClick = { onUseEstimate(estimate) }, enabled = !state.submitting,
-                        shape = RoundedCornerShape(2.dp), color = Color.Transparent) {
-                        Box(Modifier.heightIn(min = 40.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                            Text("或采用路书估算  ¥$estimate  →", color = white, fontSize = 12.sp)
-                        }
-                    }
-                }
-        }
-    }
-}
-
-@Composable
 private fun CategoryCard(state: BudgetUiState) {
     val palette = LocalAppPalette.current
     Surface(
@@ -585,8 +566,7 @@ private fun CategoryCard(state: BudgetUiState) {
                 color = palette.ink,
             )
             Spacer(modifier = Modifier.height(10.dp))
-            val style = LocalJourneySeason.current.edition
-            val colors = listOf(style.deep, style.secondary, style.accent, style.light)
+            val colors = listOf(sea.deep, sea.blue, Clay, Color(0xFF8076B1))
             val segments = state.categories.filter { it.cents > 0 }
             if (segments.isNotEmpty()) {
                 Row(
@@ -674,51 +654,6 @@ private fun AdviceCard(level: String) {
 }
 
 @Composable
-private fun ExpenseRow(expense: BudgetExpenseUi) {
-    val palette = LocalAppPalette.current
-    Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = EditionSurface,
-        modifier = Modifier.editionRim(RoundedCornerShape(14.dp)).fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Surface(shape = RoundedCornerShape(8.dp), color = palette.fieldBg) {
-                Text(
-                    text = expense.category.ifBlank { stringResource(R.string.budget_category_other) },
-                    fontSize = 10.5.sp,
-                    color = palette.muted,
-                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = expense.note.ifBlank { stringResource(R.string.budget_no_note) },
-                    fontSize = 12.5.sp,
-                    color = palette.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = expense.createdAt.take(10),
-                    fontSize = 10.sp,
-                    color = palette.muted,
-                )
-            }
-            Text(
-                text = moneyText(expense.amountCents, expense.currency.ifBlank { "CNY" }),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = palette.ink,
-            )
-        }
-    }
-}
-
-@Composable
 private fun ExpenseDialog(
     initialCategory: String?,
     currency: String,
@@ -741,7 +676,7 @@ private fun ExpenseDialog(
                 OutlinedTextField(
                     modifier = Modifier.focusRequester(requester),
                     value = amount,
-                    onValueChange = { amount = it.take(12) },
+                    onValueChange = { amount = it },
                     singleLine = true,
                     enabled = !submitting,
                     label = { Text(text = stringResource(R.string.budget_amount_label, currency)) },
@@ -799,6 +734,7 @@ private fun ExpenseDialog(
 
 @Composable
 private fun BudgetDialog(
+    initialCents: Long?,
     initialCurrency: String,
     estimate: Double?,
     estimating: Boolean,
@@ -811,16 +747,17 @@ private fun BudgetDialog(
 ) {
     val palette = LocalAppPalette.current
     val placeLabel = destination.ifBlank { stringResource(R.string.budget_predict_unknown_city) }
-    var amount by rememberSaveable { mutableStateOf("") }
+    var editedAmount by rememberSaveable { mutableStateOf<String?>(null) }
+    val amount = editedAmount ?: initialCents?.let(::yuan).orEmpty()
     var currency by rememberSaveable { mutableStateOf(initialCurrency) }
     AlertDialog(
         onDismissRequest = { if (!submitting) onDismiss() },
         title = { Text(text = stringResource(R.string.budget_set_title), fontSize = 16.sp) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 OutlinedTextField(
                     value = amount,
-                    onValueChange = { amount = it.take(12) },
+                    onValueChange = { editedAmount = it },
                     singleLine = true,
                     enabled = !submitting,
                     label = { Text(text = stringResource(R.string.budget_total_amount_label)) },
@@ -847,7 +784,7 @@ private fun BudgetDialog(
                         )
                     }
 
-                    estimate != null && estimate > 0 -> {
+                    estimate != null && estimate.isFinite() && estimate > 0 && currency == "CNY" -> {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = stringResource(
@@ -862,7 +799,7 @@ private fun BudgetDialog(
                             )
                             TextButton(
                                 enabled = !submitting,
-                                onClick = { amount = String.format(Locale.CHINA, "%.0f", estimate) },
+                                onClick = { editedAmount = String.format(Locale.CHINA, "%.0f", estimate) },
                             ) {
                                 Text(
                                     text = stringResource(R.string.budget_predict_fill),
@@ -926,34 +863,6 @@ private fun SelectChip(
             color = if (selected) palette.onBrand else palette.muted,
             modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
         )
-    }
-}
-
-@Composable
-private fun Banner(
-    text: String,
-    background: Color,
-    foreground: Color,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = background,
-        modifier = modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Warning,
-                contentDescription = null,
-                tint = foreground,
-                modifier = Modifier.size(15.dp),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(text = text, fontSize = 12.sp, color = foreground)
-        }
     }
 }
 

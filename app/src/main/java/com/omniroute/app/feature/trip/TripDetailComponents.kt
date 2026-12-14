@@ -1,5 +1,8 @@
 package com.omniroute.app.feature.trip
 
+import com.omniroute.app.core.planning.TripContentEditor
+import com.omniroute.app.core.planning.tripProgress
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 
@@ -133,7 +136,12 @@ internal fun TripDetailHeader(
 
     Spacer(modifier = Modifier.height(14.dp))
 
-    val execution = journeyProgress?.takeIf { it.total > 0 }
+    val execution = androidx.compose.runtime.remember(trip.content, journeyProgress) {
+        journeyProgress?.let { summary ->
+            val status = summary.states.associate { it.nodeKey to it.status }
+            tripProgress(TripContentEditor.readNodes(trip.content).map { status[it.visitKey] }).takeIf { it.total > 0 }
+        }
+    }
     val ledger = budgetProgress?.takeIf { it.totalBudgetCents > 0 }
     Row(
         Modifier.fillMaxWidth().height(IntrinsicSize.Min),
@@ -142,9 +150,9 @@ internal fun TripDetailHeader(
         TripToolTile(
             icon = Icons.Filled.List,
             title = R.string.journey_open,
-            subtitle = execution?.let { "已打卡 ${it.completed} / ${it.total} 站" }
+            subtitle = execution?.let { "已打卡 ${it.visited} / ${it.total} 站" }
                 ?: stringResource(R.string.journey_sub),
-            progress = execution?.let { it.completed.toFloat() / it.total },
+            progress = execution?.let { it.visited.toFloat() / it.total },
             onClick = onOpenJourney,
             modifier = Modifier.weight(1f).fillMaxHeight(),
         )

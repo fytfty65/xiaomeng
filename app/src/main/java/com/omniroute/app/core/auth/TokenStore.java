@@ -27,7 +27,11 @@ public final class TokenStore {
         return accessToken;
     }
 
-    public void save(String accessToken, String refreshToken) {
+    public String offlineOwner() {
+        return currentRefreshToken() == null ? null : prefs.getString("owner", null);
+    }
+
+    public void save(String accessToken, String refreshToken, String owner) {
         this.accessToken = accessToken;
 
         String encrypted = null;
@@ -39,9 +43,9 @@ public final class TokenStore {
 
         SharedPreferences.Editor editor = prefs.edit();
         if (encrypted != null) {
-            editor.putString(KEY_REFRESH_TOKEN, encrypted);
+            editor.putString(KEY_REFRESH_TOKEN, encrypted).putString("owner", owner);
         } else {
-            editor.remove(KEY_REFRESH_TOKEN);
+            editor.remove(KEY_REFRESH_TOKEN).remove("owner");
         }
         editor.apply();
     }
@@ -53,13 +57,13 @@ public final class TokenStore {
         }
         String plain = cipher.decrypt(payload);
         if (plain == null) {
-            prefs.edit().remove(KEY_REFRESH_TOKEN).apply();
+            prefs.edit().remove(KEY_REFRESH_TOKEN).remove("owner").apply();
         }
         return plain;
     }
 
     public void clear() {
         accessToken = null;
-        prefs.edit().remove(KEY_REFRESH_TOKEN).apply();
+        prefs.edit().remove(KEY_REFRESH_TOKEN).remove("owner").apply();
     }
 }

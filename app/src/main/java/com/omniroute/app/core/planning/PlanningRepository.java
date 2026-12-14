@@ -64,7 +64,10 @@ public final class PlanningRepository {
     private volatile String cachedResourceId;
     private volatile String cachedOwnerUsername;
 
-    public PlanningRepository(ApiClient apiClient, AuthRepository authRepository) {
+    private final com.omniroute.app.core.auth.TravelVault vault;
+
+    public PlanningRepository(ApiClient apiClient, AuthRepository authRepository, com.omniroute.app.core.auth.TravelVault vault) {
+        this.vault = vault;
         this.api = apiClient.getPlanningApi();
         this.authRepository = authRepository;
     }
@@ -124,9 +127,13 @@ public final class PlanningRepository {
     }
 
     public List<TripPlanDto> listTrips() throws ApiException {
+        com.omniroute.app.core.network.dto.UserDto owner = authRepository.getUser();
         Response<TripsResponse> response = execute(api.trips());
         TripsResponse body = response.body();
-        return body == null ? new ArrayList<>() : body.getTrips();
+        if (body != null && owner != null && owner == authRepository.getUser()) {
+            vault.rememberTrips(owner.getId(), body.getTrips());
+        }
+        return body == null || body.getTrips() == null ? new ArrayList<>() : body.getTrips();
     }
 
     /** 后端没有单条行程查询接口，按 ID 在列表里定位。 */
@@ -268,7 +275,9 @@ public final class PlanningRepository {
             if (!node.getTime().isEmpty()) {
                 route.put("time", node.getTime());
             }
-            if (!node.getCostEstimate().isEmpty()) {
+            if (!node.getPriceStatus().isEmpty()) route.put("price_status", node.getPriceStatus());
+            if (node.isHotel()) route.put("is_hotel", true);
+            if (!node.isHotel() && !node.getCostEstimate().isEmpty()) {
                 route.put("price_label", node.getCostEstimate());
             }
             String desc = node.getDescription();
@@ -320,6 +329,7 @@ public final class PlanningRepository {
                 : result.getSummary());
         content.put("city", request.getDestination());
         if (!request.getStartDate().isEmpty()) content.put("start_date", request.getStartDate());
+        if (request.getBudget() > 0) content.put("planned_budget_cny_cents", request.getBudget() * 100L);
         content.put("days", days);
         content.put("routes", routes);
         content.put("generated_by", "omniroute-android-ws");
@@ -657,7 +667,7 @@ public final class PlanningRepository {
             }
             return response;
         } catch (IOException e) {
-            throw new ApiException(AppStrings.get(R.string.error_network));
+            throw new ApiException(AppStrings.get(R.string.error_network), e);
         }
     }
 

@@ -1,6 +1,9 @@
 package com.omniroute.app.feature.plan
 
 import android.content.Context
+import com.omniroute.app.core.planning.PriceEvidence
+import com.omniroute.app.core.planning.priceEvidence
+import com.omniroute.app.core.planning.evidence
 import com.omniroute.app.R
 import com.omniroute.app.core.network.dto.CandidateDto
 import com.omniroute.app.core.planning.PlanResult
@@ -54,6 +57,9 @@ fun CandidateDto.toDetailData(
     rank: Int,
 ): CandidateDetailData {
     val source = this.source
+    val lodging = groupTitle.contains("住宿") || groupTitle.contains("酒店") ||
+        groupTitle.equals("lodging", true) || name.orEmpty().contains("酒店")
+    val proof = priceEvidence(lodging, priceStatus, isEstimated, source?.provider, source?.retrievedAt)
     return CandidateDetailData(
         id = id?.takeIf { it.isNotBlank() } ?: ("$groupTitle|$name|$rank"),
         name = name.orEmpty(),
@@ -63,13 +69,15 @@ fun CandidateDto.toDetailData(
         tags = tags,
         reasons = reasons,
         constraints = constraints,
-        priceLabel = priceLabel,
-        priceRange = priceRange,
-        priceStatus = priceStatus,
-        estimated = isEstimated,
-        trustLabel = context.getString(
-            if (isEstimated) R.string.plan_detail_estimated else R.string.plan_detail_realtime,
-        ),
+        priceLabel = if (lodging) "在地图上选择酒店" else priceLabel,
+        priceRange = if (lodging) null else priceRange,
+        priceStatus = when (proof) {
+            PriceEvidence.Unknown -> "unknown"
+            PriceEvidence.Estimate -> "estimated"
+            PriceEvidence.Published -> "published"
+        },
+        estimated = proof != PriceEvidence.Published,
+        trustLabel = if (lodging) "选址建议" else proof.label,
         segments = segments,
         durationMinutes = durationMinutes,
         transferBufferMinutes = transferBufferMinutes,
@@ -79,7 +87,7 @@ fun CandidateDto.toDetailData(
         freshnessSeconds = freshnessSeconds,
         sourceProvider = source?.provider,
         sourceRetrievedAt = source?.retrievedAt,
-        bookingLabel = bookingLabel,
+        bookingLabel = if (lodging) "查找附近酒店" else bookingLabel,
         bookingUrl = bookingUrl ?: verificationUrl,
         disclaimer = disclaimer,
     )
@@ -115,17 +123,17 @@ fun RouteNode.toDetailData(
                 add(context.getString(R.string.plan_detail_open_time, openTime))
             }
         },
-        priceLabel = costEstimate.takeIf { it.isNotBlank() },
+        priceLabel = if (isHotel) "房价待核实" else costEstimate.takeIf { it.isNotBlank() },
         priceRange = null,
-        priceStatus = when (trust) {
-            "estimated" -> "estimated"
-            "unknown", "stale" -> "unknown"
-            else -> if (isEstimated) "estimated" else null
+        priceStatus = when (evidence) {
+            PriceEvidence.Unknown -> "unknown"
+            PriceEvidence.Estimate -> "estimated"
+            PriceEvidence.Published -> "published"
         },
-        estimated = isEstimated || trust == "estimated" || trust == "unknown",
-        trustLabel = freshnessLabel(),
+        estimated = evidence != PriceEvidence.Published,
+        trustLabel = if (isHotel) "住宿建议" else freshnessLabel(),
         segments = emptyList(),
-        durationMinutes = 0,
+        durationMinutes = durationMinutes,
         transferBufferMinutes = 0,
         carbonKgEstimate = 0,
         area = address.takeIf { it.isNotBlank() },

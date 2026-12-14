@@ -1,5 +1,7 @@
 package com.omniroute.app.feature.trip
 
+import com.omniroute.app.core.planning.tripProgress
+
 import com.omniroute.app.core.planning.TripContentEditor
 import com.omniroute.app.core.ui.components.routeLegText
 import android.content.Context
@@ -101,8 +103,7 @@ class JourneyViewModel(
                     val packing = runCatching {
                         container.planningRepository.packingChecklist(found)
                     }.getOrDefault(PackingChecklistData())
-                    val routes = container.planningRepository.readRoute(found.content)
-                    Loaded(found, journey, packing, routes)
+                    Loaded(found, journey, packing)
                 }
             }
             outcome.onSuccess { loaded ->
@@ -150,7 +151,11 @@ class JourneyViewModel(
                             it
                         }
                     }
+                    val progress = tripProgress(nextNodes.map { it.status })
                     current.copy(
+                        phase = progress.phase,
+                        progress = progress.percent,
+                        completed = progress.done,
                         nodes = nextNodes,
                         updatingNodeKey = null,
                         proposal = update.replanProposal ?: current.proposal,
@@ -311,12 +316,18 @@ class JourneyViewModel(
         }
         outcome.onSuccess { journey ->
             _state.update { current ->
+                val states = journey.execution?.states.orEmpty().associateBy { it.nodeKey }
+                val nodes = current.nodes.map { n ->
+                    states[n.key]?.let { n.copy(status = it.status ?: n.status, delayMinutes = it.delayMinutes) } ?: n
+                }
+                val progress = tripProgress(nodes.map { it.status })
                 current.copy(
-                    phase = journey.phase ?: current.phase,
-                    progress = normalizeProgress(journey.progress),
-                    completed = journey.execution?.completed ?: current.completed,
-                    total = journey.execution?.total ?: current.total,
-                    nextActions = journey.nextActions,
+                    nodes = nodes,
+                    phase = progress.phase,
+                    progress = progress.percent,
+                    completed = progress.done,
+                    total = progress.total,
+                    nextActions = if (journey.phase == progress.phase) journey.nextActions else emptyList(),
                     proposal = journey.risk?.proposal ?: current.proposal,
                 )
             }
@@ -325,16 +336,14 @@ class JourneyViewModel(
 
     private fun buildState(previous: JourneyUiState, loaded: Loaded): JourneyUiState {
         val states = loaded.journey?.execution?.states.orEmpty().associateBy { it.nodeKey }
-        val legs = TripContentEditor.readNodes(loaded.trip.content).zipWithNext().mapNotNull { (from, to) ->
-            if (from.day == to.day && from.hasCoordinate() && to.hasCoordinate())
-                "${to.day}:${to.name}" to routeLegText(context, from, to) else null
+        val stops = TripContentEditor.readNodes(loaded.trip.content)
+        val legs = stops.zipWithNext().mapNotNull { (from, to) ->
+            if (from.day == to.day) to.visitKey to routeLegText(context, from, to) else null
         }.toMap()
-        val nodes = loaded.routes.mapIndexedNotNull { index, route ->
-            val name = (route["name"] ?: route["location"])?.toString()?.trim().orEmpty()
-            if (name.isEmpty()) return@mapIndexedNotNull null
-            val day = route["day"]?.toString()?.toIntOrNull() ?: 1
-            // 与服务端 nodeKey(node) 的 day:name 约定保持一致。
-            val key = "$day:$name"
+        val nodes = stops.map { stop ->
+            val name = stop.name
+            val day = stop.day
+            val key = stop.visitKey
             val state = states[key]
             JourneyNodeUi(
                 key = key,
@@ -343,39 +352,26 @@ class JourneyViewModel(
                 status = state?.status ?: "planned",
                 delayMinutes = state?.delayMinutes ?: 0,
                 incomingLeg = legs[key],
-                stayMinutes = (route["duration_minutes"] ?: route["duration_min"])?.toString()?.toDoubleOrNull()
-                    ?.takeIf { it.isFinite() && it >= 1 && it <= Int.MAX_VALUE }?.toInt(),
+                stayMinutes = stop.durationMinutes.takeIf { it > 0 },
             )
         }
         val journey = loaded.journey
-        val total = journey?.execution?.total?.takeIf { it > 0 } ?: nodes.size
-        val completed = journey?.execution?.completed
-            ?: nodes.count { it.status == "visited" }
+        val progress = tripProgress(nodes.map { it.status })
         return previous.copy(
             loading = false,
             loadError = null,
             tripTitle = loaded.trip.title ?: loaded.trip.destCity.orEmpty(),
             destination = loaded.trip.destCity.orEmpty(),
-            phase = journey?.phase ?: "planned",
-            progress = normalizeProgress(journey?.progress ?: computedProgress(completed, total)),
-            completed = completed,
-            total = total,
-            nextActions = journey?.nextActions.orEmpty(),
+            phase = progress.phase,
+            progress = progress.percent,
+            completed = progress.done,
+            total = progress.total,
+            nextActions = if (journey?.phase == progress.phase) journey.nextActions else emptyList(),
             nodes = nodes,
             packing = loaded.packing.items,
             packingLoading = false,
             proposal = journey?.risk?.proposal ?: previous.proposal,
         )
-    }
-
-    private fun computedProgress(completed: Int, total: Int): Double {
-        return if (total <= 0) 0.0 else completed.toDouble() / total
-    }
-
-    /** 服务端 progress 是 0..1 的小数；部分实现可能已返回百分数，这里统一归一。 */
-    private fun normalizeProgress(value: Double): Int {
-        val ratio = if (value > 1.0) value / 100.0 else value
-        return (ratio.coerceIn(0.0, 1.0) * 100).toInt()
     }
 
     private fun parseCandidates(data: JsonObject): List<ReplanCandidateUi> {
@@ -403,7 +399,6 @@ class JourneyViewModel(
         val trip: TripPlanDto,
         val journey: JourneyStateData?,
         val packing: PackingChecklistData,
-        val routes: List<Map<String, Any>>,
     )
 
     companion object {

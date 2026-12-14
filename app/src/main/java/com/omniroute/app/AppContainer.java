@@ -45,7 +45,7 @@ public final class AppContainer {
         TokenStore tokenStore = new TokenStore(appContext);
         ApiClient apiClient = new ApiClient(BuildConfig.BASE_URL, tokenStore);
         this.authRepository = new AuthRepository(apiClient, tokenStore);
-        this.planningRepository = new PlanningRepository(apiClient, authRepository);
+        this.planningRepository = new PlanningRepository(apiClient, authRepository, new com.omniroute.app.core.auth.TravelVault(appContext));
         this.communityRepository = new CommunityRepository(apiClient);
         this.photoRepository = new PhotoRepository(apiClient);
         this.budgetRepository = new BudgetRepository(apiClient);
