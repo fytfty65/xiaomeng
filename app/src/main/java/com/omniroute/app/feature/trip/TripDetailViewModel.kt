@@ -11,6 +11,10 @@ import com.google.gson.Gson
 import com.omniroute.app.AppContainer
 import com.omniroute.app.R
 import com.omniroute.app.core.data.TripBookingStore
+import com.omniroute.app.core.data.RouteDatabase
+import com.omniroute.app.core.data.RouteSync
+import com.omniroute.app.core.data.SyncResult
+import com.omniroute.app.core.planning.key
 import com.omniroute.app.core.network.dto.TripPlanDto
 import com.omniroute.app.core.planning.RouteNode
 import com.omniroute.app.core.planning.TripContentEditor
@@ -31,6 +35,9 @@ import kotlinx.coroutines.withContext
 /** 行程详情页完整可观察状态。 */
 internal data class TripDetailUiState(
     val bookingMarks: TripBookingStore.Marks,
+    val pending:SyncResult?=null,
+    val checked:String?=null,
+    val checkedAt:String="",
     val trip: TripPlanDto? = null,
     val journeyProgress: ExecutionSummaryDto? = null,
     val budgetProgress: BudgetSummaryDto? = null,
@@ -83,6 +90,13 @@ internal class TripDetailViewModel(
     init {
         load()
         viewModelScope.launch {
+            RouteSync.changes.collect { if(it==tripId){
+                _state.update { old->old.copy(pending=null) }
+                _events.emit(TripDetailEvent.Message("行程已同步"))
+                load()
+            } }
+        }
+        viewModelScope.launch {
             _state
                 .map { it.toPersisted() }
                 .distinctUntilChanged()
@@ -93,6 +107,8 @@ internal class TripDetailViewModel(
     fun load() {
         _state.update { it.copy(loading = true) }
         viewModelScope.launch {
+            val local=withContext(Dispatchers.IO){ RouteDatabase.open(context).get(container.authRepository.user?.id.orEmpty(),tripId) }
+            if(local!=null)_state.update{it.copy(pending=SyncResult(local))}
             val outcome = withContext(Dispatchers.IO) {
                 runCatching { container.planningRepository.getTrip(tripId) }
             }
@@ -248,28 +264,56 @@ internal class TripDetailViewModel(
             current.editorNotes,
             dayCount,
         )
-        _state.update {
-            it.copy(editorOpen = false, actionBusy = true, actionError = null, editorNodes = nodes)
-        }
+        val original=TripContentEditor.readNodes(trip.content)
+        val day=(original+nodes).map{it.day}.distinct().firstOrNull { d->d>0 && original.filter{it.day==d}!=nodes.filter{it.day==d} }
+        commit(content,day?:1)
+    }
+
+    fun commit(content:String,day:Int,base:TripPlanDto?=_state.value.trip){
+        if(base==null || _state.value.actionBusy)return
+        runSync {RouteSync.commit(context,container,base,day,content)}
+    }
+    fun retry(){
+        val draft=_state.value.pending?.draft ?:return
+        runSync{ RouteSync.sync(context,container,draft) }
+    }
+    fun discard(){
+        val draft=_state.value.pending?.draft ?:return
+        runSync {RouteSync.discard(context,draft); SyncResult()}
+    }
+    private fun runSync(block:suspend ()->SyncResult){
+        if(_state.value.actionBusy)return
+        _state.update { it.copy(actionBusy=true,actionError=null) }
         viewModelScope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                runCatching { container.planningRepository.updateTripContent(tripId, content) }
+            try {
+                val result=block()
+                _state.update{ it.copy(actionBusy=false,editorOpen=false,editorNodes=emptyList(),editorNotes=emptyMap(),
+                    pending=result.takeIf{r->r.draft!=null},checked=null) }
+                if(result.draft==null)load()
+                else if(result.reason!=null && result.reason.contains("404")) _events.emit(TripDetailEvent.Message("网关暂不支持保存此路线，草稿已保留"))
+            }catch(e:Exception){
+                if(e is kotlinx.coroutines.CancellationException)throw e
+                _state.update{it.copy(actionBusy=false)}
+                _events.emit(TripDetailEvent.Message("未能完成保存，请重试"))
             }
-            _state.update { it.copy(actionBusy = false) }
-            outcome.onSuccess {
-                _state.update { state ->
-                    state.copy(editorNodes = emptyList(), editorNotes = emptyMap())
+        }
+    }
+    fun clearCard() = _state.update{it.copy(checked=null)}
+    fun visit(node:RouteNode){
+        if(_state.value.actionBusy)return
+        _state.update {it.copy(actionBusy=true)}
+        viewModelScope.launch {
+            val result=withContext(Dispatchers.IO){
+                runCatching {
+                    val response=container.planningRepository.updateExecution(tripId,node.key,"visited",0,"",null)
+                    check(response.state?.status=="visited" || container.planningRepository.journeyState(tripId)
+                        .execution.states.any { it.nodeKey==node.key && it.status=="visited" })
                 }
-                load()
             }
-                .onFailure { error ->
-                    val message = error.message ?: context.getString(R.string.trip_edit_route_failed)
-                    // 保存失败时把这次排序留在编辑页里，用户可以直接再点完成重试。
-                    _state.update {
-                        it.copy(editorOpen = true, editorNodes = nodes, actionError = message)
-                    }
-                    _events.emit(TripDetailEvent.Message(message))
-                }
+            _state.update { it.copy(actionBusy=false,checked=node.key.takeIf { result.isSuccess },
+                checkedAt=java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))) }
+            if(result.isFailure)_events.emit(TripDetailEvent.Message("打卡未确认，请联网后重试"))
+            else refreshTools()
         }
     }
 

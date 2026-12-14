@@ -1,5 +1,6 @@
 package com.omniroute.app.ui
 
+import com.omniroute.app.core.ui.components.*
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
@@ -173,4 +174,34 @@ private fun PlanningSeal(ivory: Color, accent: Color, engraving: Color, scale: S
             DockGlyph(DockItem.Plan, engraving, accent, true, Modifier.size(23.dp).graphicsLayer { rotationZ = rotation.value })
         }
     }
+}
+
+@Composable internal fun MistDock(season:JourneySeason,warning:Boolean,onPick:(DockItem)->Unit) {
+    val p=season.sea
+    Box(Modifier.fillMaxWidth().background(Brush.verticalGradient(
+        listOf(Color.Transparent, p.mist.copy(.74f), p.mist)
+    )), contentAlignment = Alignment.BottomCenter) {
+    Row(Modifier.navigationBarsPadding().widthIn(max=ContentMaxWidth).fillMaxWidth().padding(horizontal=20.dp,vertical=14.dp)
+        .height(68.dp).glass(CircleShape,.93f,16.dp).selectableGroup(),verticalAlignment=Alignment.CenterVertically) {
+        DockItem.entries.forEach { item ->
+            val plan=item==DockItem.Plan
+            val active=item==DockItem.Home
+            val ink=if(active)SeaInk else if(plan)p.deep else SeaMuted
+            val view=LocalView.current
+            Column(Modifier.weight(1f).fillMaxHeight().selectable(active,role=Role.Tab) {
+                if(plan)view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                onPick(item)
+            },horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                Box(Modifier.size(28.dp),contentAlignment=Alignment.Center){
+                    if(plan){
+                        Spacer(Modifier.offset(y=9.dp).requiredSize(55.dp).background(Brush.radialGradient(listOf(p.blue.copy(.20f),p.blue.copy(.085f))),CircleShape))
+                        LineIcon("wave",ink,25)
+                    }else DockGlyph(item,ink,p.blue,active,Modifier.size(25.dp))
+                    if(warning && item==DockItem.Profile) Spacer(Modifier.align(Alignment.TopEnd).size(7.dp).background(Clay,CircleShape))
+                }
+                Text(stringResource(item.label),fontSize=12.sp,color=ink,fontWeight=if(active)FontWeight.Bold else FontWeight.Medium)
+            }
+        }
+    }
+}
 }

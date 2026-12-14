@@ -14,6 +14,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import com.omniroute.app.R
 
 private enum class TravelPhoto(val art: Int, val place: String, val author: String, val source: String, val version: String) {
@@ -28,6 +32,7 @@ internal fun DestinationCover(
     visitsTianchi: Boolean,
     modifier: Modifier,
     creditAlignment: Alignment = Alignment.TopStart,
+    fogBelow: Dp? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val photo = when (city?.trim()?.removeSuffix("市")) {
@@ -42,7 +47,14 @@ internal fun DestinationCover(
     }
     var showCredit by remember(photo) { mutableStateOf(false) }
     Box(modifier) {
-        Image(painterResource(photo.art), photo.place, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+        val image = painterResource(photo.art)
+        val framing = if (fogBelow != null) androidx.compose.ui.BiasAlignment(.24f, 0f) else Alignment.Center
+        Image(image, photo.place, Modifier.matchParentSize(), contentScale = ContentScale.Crop, alignment = framing)
+        if (fogBelow != null && android.os.Build.VERSION.SDK_INT >= 31) {
+            Image(image, null, Modifier.matchParentSize().drawWithContent {
+                clipRect(top = fogBelow.toPx()) { this@drawWithContent.drawContent() }
+            }.blur(16.dp), contentScale = ContentScale.Crop, alignment = framing)
+        }
         content()
         IconButton(onClick = { showCredit = true }, modifier = Modifier.align(creditAlignment)) {
             Surface(shape = CircleShape, color = Color.Black.copy(alpha = 0.27f)) {

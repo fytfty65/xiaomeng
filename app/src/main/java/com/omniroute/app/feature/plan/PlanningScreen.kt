@@ -168,6 +168,7 @@ fun PlanningScreen(
         val editable = editedNodes ?: result?.route.orEmpty()
         RouteEditorScreen(
             nodes = editable,
+            date = runCatching { java.time.LocalDate.parse(startDate) }.getOrNull(),
             city = activeRequest?.destination,
             dayCount = maxOf(result?.days ?: 1, activeRequest?.days ?: 1, 1),
             notes = notes,

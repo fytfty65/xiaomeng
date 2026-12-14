@@ -92,6 +92,7 @@ import kotlinx.coroutines.delay
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun JourneyScreen(
+    packingOnly:Boolean=false,
     container: AppContainer,
     tripId: String,
     onBack: () -> Unit,
@@ -147,7 +148,7 @@ fun JourneyScreen(
                 Row(Modifier.fillMaxWidth()
                     .statusBarsPadding().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     CoverBack(onBack)
-                    Box(Modifier.weight(1f).padding(start = 6.dp)) { FloatingTitle(stringResource(R.string.journey_title), state.destination) }
+                    Box(Modifier.weight(1f).padding(start = 6.dp)) { FloatingTitle(stringResource(if(packingOnly)R.string.journey_packing_title else R.string.journey_title), state.destination) }
                     IconButton(onClick = viewModel::refresh) {
                         Icon(Icons.Filled.Refresh, stringResource(R.string.journey_refresh), tint = Color.White)
                     }
@@ -192,6 +193,7 @@ fun JourneyScreen(
                 }
             }
 
+            if(!packingOnly){
             if (next == null) journalItem(key = "progress") {
                 ProgressCard(
                     phase = state.phase,
@@ -372,6 +374,7 @@ fun JourneyScreen(
                 }
             }
 
+            }
             journalItem(key = "packing_title") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

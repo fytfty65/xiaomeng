@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Android 16(API 36)+ 限制应用访问局域网，开发期用模拟器连 10.0.2.2 需要该权限 -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -14,6 +15,10 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.OmniRoute">
+
+        <activity
+            android:name=".core.ui.components.PlaceWebActivity"
+            android:exported="false" />
 
         <activity
             android:name=".MainActivity"

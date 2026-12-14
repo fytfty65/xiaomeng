@@ -49,6 +49,9 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -146,41 +149,67 @@ fun RouteMapView(
     }
 }
 
+internal data class RouteLayer(
+    val stops:List<RouteNode>, val focus:Int, val color:Color,
+    val original:List<RouteNode>?, val select:(Int)->Unit
+)
+internal data class ChartFrame(val center: String, val projectionZoom: Int, val width: Int, val height: Int) {
+    // The static map service uses a level one below the Web Mercator overlay.
+    val requestZoom get() = (projectionZoom - 1).coerceIn(3, 17)
+}
+
+/** Share the same extent and pixel size across the visit, editor and offline sheets.
+ * Changing times or reordering a day's stops must not invalidate its cached map.
+ */
+internal fun dayChartFrame(
+    nodes: List<RouteNode>, viewportWidth: Int, viewportHeight: Int, compact: Boolean,
+): ChartFrame? {
+    val located = nodes.filter { it.hasCoordinate() }
+    if (located.isEmpty() || viewportWidth <= 0 || viewportHeight <= 0) return null
+    val width = 1024
+    val height = (width.toDouble() * viewportHeight / viewportWidth).roundToInt().coerceIn(200, 1024)
+    val zoom = fitZoom(located, width, (height * .63f).roundToInt().coerceAtLeast(232))
+    // Reserve the top part for the floating controls and move both layers together.
+    val center = routeCenter(located, zoom, width, -height * (if (compact) .148 else .097))
+    return ChartFrame(center, zoom, width, height)
+}
+
 @Composable
-private fun GeographicRouteMap(
+internal fun GeographicRouteMap(
     city: String?,
     located: List<RouteNode>,
     modifier: Modifier,
     highlightDay: Int?,
     corner: Dp,
     loadBaseMap: suspend (String, Int, Int, Int) -> Bitmap?,
+    layer:RouteLayer?=null,
 ) {
     val summary = routeMapSummary(located)
+    val liveLayer = androidx.compose.runtime.rememberUpdatedState(layer)
     BoxWithConstraints(
         modifier = modifier
             .clip(RoundedCornerShape(corner))
-            .background(MapBackdrop),
+            .background(if(layer!=null)Color(0xFFD5EEF0) else MapBackdrop),
     ) {
         val density = LocalDensity.current
         val measuredWidth = with(density) { maxWidth.toPx() }
         val measuredHeight = with(density) { maxHeight.toPx() }
         val boxWidth = if (measuredWidth > 0f) measuredWidth else 640f
         val boxHeight = if (measuredHeight > 0f) measuredHeight else 420f
-        // 请求分辨率跟随控件尺寸（高德静态地图单边上限 1024），放大时不至于太糊。
-        val requestWidth = boxWidth.roundToInt().coerceIn(360, 1024)
-        val requestHeight = (requestWidth * (boxHeight / boxWidth)).roundToInt().coerceIn(200, 1024)
-        // 高德静态地图的 zoom 比 Web 墨卡托层级多一级（实测 Z 约等于 Z+1 的瓦片比例），
-        // 因此底图请求用 zoom - 1，叠加层仍按 Web 墨卡托 zoom 计算像素位置。
-        val zoom = remember(located, requestWidth, requestHeight) {
+        val frame = remember(located, layer?.original, layer != null, boxWidth, boxHeight, maxHeight) {
+            if (layer != null) {
+                dayChartFrame(located + layer.original.orEmpty(), boxWidth.roundToInt(), boxHeight.roundToInt(), maxHeight < 348.dp)
+            } else null
+        }
+        val requestWidth = frame?.width ?: boxWidth.roundToInt().coerceIn(360, 1024)
+        val requestHeight = frame?.height ?: (requestWidth * (boxHeight / boxWidth)).roundToInt().coerceIn(200, 1024)
+        val zoom = frame?.projectionZoom ?: remember(located, requestWidth, requestHeight) {
             fitZoom(located, requestWidth, requestHeight)
         }
-        // 路线中心必须**同时**用于底图请求和叠加层投影：上下留白不等时，
-        // 把整幅底图的中心向南移，路线才会整体上移避让底部图例。
-        // 只给叠加层加 offsetY 会让标记与底图上的 POI 标签错开（实测约 30px）。
-        val center = remember(located, zoom, requestWidth) {
+        val center = frame?.center ?: remember(located, zoom, requestWidth) {
             routeCenter(located, zoom, requestWidth)
         }
-        val baseZoom = (zoom - 1).coerceIn(3, 17)
+        val baseZoom = frame?.requestZoom ?: (zoom - 1).coerceIn(3, 17)
         val centerLng = center.substringBefore(',').toDoubleOrNull() ?: 0.0
         val centerLat = center.substringAfter(',').toDoubleOrNull() ?: 0.0
 
@@ -313,10 +342,12 @@ private fun GeographicRouteMap(
                                 nearest = node
                             }
                         }
+                        if(nearestDistance<=threshold) liveLayer.value?.let { l->l.stops.indexOfFirst { it === nearest }.takeIf{it>=0}?.let(l.select) }
                         selectedKey = if (nearestDistance <= threshold) nearest?.routeKey() else null
                     }
                 },
         ) {
+            if(base==null&&layer!=null)drawAtlasGrid()
             withTransform({
                 translate(
                     boxCenter.x * (1f - viewScale) + pan.x,
@@ -325,10 +356,20 @@ private fun GeographicRouteMap(
                 scale(viewScale, viewScale, pivot = Offset.Zero)
             }) {
                 if (base != null) {
-                    drawImage(image = base.asImageBitmap(),
-                        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()))
+                    drawImage(
+                        image = base.asImageBitmap(),
+                        dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
+                        colorFilter = if (layer != null) chartTint else null
+                    )
+                    if (layer != null) {
+                        drawRect(Brush.verticalGradient(
+                            0f to Color(0xFFE9F4F8), .18f to Color(0xE7EBF5F7),
+                            .43f to Color(0x65F5F9F9), .79f to Color(0x1AD1EDF3),
+                            1f to Color.Transparent
+                        ))
+                    }
                 }
-                drawRouteOverlay(
+                if(layer!=null)drawSeaPath(layer,markers,::projectOnBase, viewScale) else drawRouteOverlay(
                     nodes = located,
                     highlightDay = highlightDay,
                     selectedKey = selectedKey,
@@ -340,6 +381,40 @@ private fun GeographicRouteMap(
             }
         }
 
+        if(layer!=null){
+            val missing=layer.stops.count{!it.hasCoordinate()}
+            val info=when{
+                missing>0->"示意连线 · "+missing+" 站缺坐标"
+                failed->"底图暂不可用 · 路线示意"
+                else->"站序示意"
+            }
+            Caption(info,Modifier.align(Alignment.BottomStart).padding(start=12.dp,bottom=18.dp).background(Color.White.copy(.78f),androidx.compose.foundation.shape.CircleShape).padding(horizontal=9.dp,vertical=4.dp),size=11)
+            Canvas(
+                Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 49.dp)
+                    .size(38.dp).clip(CircleShape)
+                    .semantics { contentDescription = if (viewScale > 1f) "还原地图" else "放大地图" }
+                    .clickable {
+                        if (viewScale > 1f) {
+                            viewScale = 1f
+                            pan = Offset.Zero
+                        } else {
+                            val focus = layer.stops.getOrNull(layer.focus)?.takeIf { it.hasCoordinate() }
+                            viewScale = 1.65f
+                            pan = clampPan((boxCenter - (focus?.let { projectOnBase(it) } ?: boxCenter)) * viewScale, viewScale)
+                        }
+                    }
+            ) {
+                drawCircle(Color.White.copy(.94f))
+                val needle = this.center
+                for (sign in listOf(-1, 1)) drawPath(Path().apply {
+                    moveTo(needle.x, needle.y - 11.dp.toPx())
+                    lineTo(needle.x + sign * 6.dp.toPx(), needle.y + 9.dp.toPx())
+                    lineTo(needle.x, needle.y + 6.dp.toPx())
+                    close()
+                }, if (sign == 1) SeaInk else Clay)
+            }
+            return@BoxWithConstraints
+        }
         val selectedNode = located.firstOrNull { it.routeKey() == selectedKey }
 
         if (loading) {
@@ -785,7 +860,7 @@ private fun projectNode(
 }
 
 /** 路线中心点，格式 lng,lat。 */
-private fun routeCenter(nodes: List<RouteNode>, zoom: Int, requestWidth: Int): String {
+private fun routeCenter(nodes: List<RouteNode>, zoom: Int, requestWidth: Int, centerBias: Double? = null): String {
     val minLng = nodes.minOf { it.lng }
     val maxLng = nodes.maxOf { it.lng }
     val minLat = nodes.minOf { it.lat }
@@ -799,7 +874,7 @@ private fun routeCenter(nodes: List<RouteNode>, zoom: Int, requestWidth: Int): S
     // 并且必须由底图中心和叠加层共用 —— 只移叠加层会造成标记与底图 POI 标签错位。
     val padScale = requestWidth / FitRefWidth
     val centerY = (mercatorY(maxLat, world) + mercatorY(minLat, world)) / 2.0 +
-        (FitPadBottom - FitPadTop) / 2.0 * padScale
+        (centerBias ?: ((FitPadBottom - FitPadTop) / 2.0 * padScale))
     val midLat = latFromMercatorY(centerY, world)
     return String.format(
         Locale.US,
@@ -885,4 +960,96 @@ fun routeLegText(context: Context, from: RouteNode, to: RouteNode): String {
     }
     val minutes = max(2, (meters / 1000.0 / 4.5 * 60).roundToInt())
     return context.getString(R.string.map_leg_text, distance, minutes)
+}
+
+// Compress chroma in the map layer only. Routes, labels and controls retain full contrast.
+private val chartTint = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+    .89f, .08f, .03f, 0f, -3f,
+    .06f, .68f, .26f, 0f,  0f,
+    .26f, .31f, .40f, 0f, 11f,
+    0f, 0f, 0f, 1f, 0f,
+)))
+
+private fun DrawScope.drawSeaPath(layer:RouteLayer,markers:Map<String,Offset>,project:(RouteNode)->Offset, scale: Float){
+    val color=if(layer.original==null) layer.color else Clay
+    fun trace(nodes:List<RouteNode>,ink:Color,width:Float,ghost:Boolean=false){
+        nodes.zipWithNext().forEach { (a,b)->
+            if(a.day==b.day && a.hasCoordinate() && b.hasCoordinate()){
+                drawLine(ink,project(a),project(b),width.dp.toPx(),StrokeCap.Round,
+                    if(ghost) androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(),6.dp.toPx())) else null)
+            }
+        }
+    }
+    trace(layer.stops,Color(0x25305261),10f)
+    trace(layer.stops,Color.White.copy(.96f),8f)
+    layer.original?.let { trace(it,layer.color.copy(.55f),3f,true) }
+    trace(layer.stops, color, 4.6f)
+    val paint=android.graphics.Paint(1).apply {
+        this.color=android.graphics.Color.WHITE
+        typeface=android.graphics.Typeface.DEFAULT_BOLD
+        textAlign=android.graphics.Paint.Align.CENTER
+        textSize=13.sp.toPx()
+    }
+    layer.stops.forEachIndexed { i,n->
+        if(!n.hasCoordinate())return@forEachIndexed
+        val pos=markers[n.routeKey()]?:project(n)
+        val r=if(i==layer.focus)16.dp.toPx() else 12.dp.toPx()
+        val fill=if(i==layer.focus) Clay else layer.color
+        drawCircle(Brush.radialGradient(listOf(fill.copy(.65f),Color.Transparent),pos,r+10.dp.toPx()),r+10.dp.toPx(),pos + Offset(0f, 2.dp.toPx()))
+        drawCircle(Color.White,r+2.dp.toPx(),pos)
+        drawCircle(fill,r,pos)
+        drawContext.canvas.nativeCanvas.drawText((i+1).toString(),pos.x,pos.y+paint.textSize*.35f,paint)
+    }
+    val used=mutableListOf<androidx.compose.ui.geometry.Rect>()
+    val pins=layer.stops.filter{it.hasCoordinate()}.map{markers[it.routeKey()]?:project(it)}
+    layer.stops.indices.sortedBy {it!=layer.focus}.forEach { idx->
+        val n=layer.stops[idx]
+        if(!n.hasCoordinate())return@forEach
+        val active=idx==layer.focus
+        if (scale > 1.3f && !active) return@forEach
+        paint.textSize=if(active)14.sp.toPx() else 12.sp.toPx()
+        val pos=markers[n.routeKey()]?:project(n)
+        val t=n.name.take(11)
+        val half=paint.measureText(t)*.5f+9.dp.toPx()
+        val x=pos.x.coerceIn(half, (size.width-half).coerceAtLeast(half))
+        val y=listOf(if (active) 38 else 30,-32).map{pos.y+it.dp.toPx()}.firstOrNull{ yy->
+            val area=androidx.compose.ui.geometry.Rect(x-half,yy-13.dp.toPx(),x+half,yy+13.dp.toPx())
+            val ok=area.top>size.height*.32f && area.bottom<size.height-16.dp.toPx() && used.none{it.overlaps(area)} && pins.none { area.inflate(11.dp.toPx()).contains(it) }
+            if(ok)used.add(area)
+            ok
+        }?:return@forEach
+        paint.color=android.graphics.Color.WHITE
+        val cv=drawContext.canvas.nativeCanvas
+        val dy = 15.dp.toPx()
+        if (active) {
+            paint.setShadowLayer(8.dp.toPx(),0f,3.dp.toPx(),0x34254756)
+            cv.drawRoundRect(x-half,y-dy,x+half,y+dy,10.dp.toPx(),10.dp.toPx(),paint)
+            paint.clearShadowLayer()
+        } else {
+            paint.style=android.graphics.Paint.Style.STROKE
+            paint.strokeJoin=android.graphics.Paint.Join.ROUND
+            paint.strokeWidth=3.2.dp.toPx()
+            cv.drawText(t,x,y+paint.textSize*.35f,paint)
+            paint.style=android.graphics.Paint.Style.FILL
+        }
+        paint.color=if(active)android.graphics.Color.rgb(157,66,36) else android.graphics.Color.rgb(27,67,84)
+        cv.drawText(t,x,y+paint.textSize*.35f,paint)
+    }
+}
+
+/** A graticule and compass distinguish the offline diagram from street directions. */
+private fun DrawScope.drawAtlasGrid(){
+    drawRect(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFFEEF4EC), Color(0xFFC1E4E6), Color(0xFF95CDDA))))
+    val grid=28.dp.toPx()
+    for(i in 1..(size.width/grid).toInt())drawLine(Color.White.copy(.38f),Offset(i*grid,0f),Offset(i*grid,size.height),1f)
+    for(i in 1..(size.height/grid).toInt())drawLine(Color.White.copy(.38f),Offset(0f,i*grid),Offset(size.width,i*grid),1f)
+    repeat(12){i->
+        val y=size.height-i*5.dp.toPx()
+        drawPath(Path().apply{
+            moveTo(0f,y)
+            cubicTo(size.width*.31f,y+18.dp.toPx(),size.width*.48f,y-50.dp.toPx(),size.width*.68f,y-24.dp.toPx())
+            quadraticTo(size.width*.84f,y-8.dp.toPx(),size.width,y-48.dp.toPx())
+        },Color.White.copy(.48f),style=Stroke(1.8f))
+    }
+
 }

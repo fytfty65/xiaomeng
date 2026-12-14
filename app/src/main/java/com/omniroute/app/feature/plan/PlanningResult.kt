@@ -307,7 +307,7 @@ private fun ResultTimelineSection(
 
     val visibleDays = if (selectedDay == null) 1..dayCount else selectedDay..selectedDay
     visibleDays.forEach { day ->
-        val dayNodes = nodes.filter { it.day == day }.sortedBy { timelineTime(it.time) }
+        val dayNodes = nodes.filter { it.day == day }
         DayTimeline(day = day, nodes = dayNodes, notes = notes, onOpenCandidate = onOpenCandidate)
         if (day != visibleDays.last) {
             Spacer(modifier = Modifier.height(10.dp))

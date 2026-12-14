@@ -262,6 +262,9 @@ public final class PlanningRepository {
             route.put("name", node.getName());
             route.put("type", node.getCategory());
             route.put("day", node.getDay());
+            if (node.getDurationMinutes() > 0) route.put("duration_minutes", node.getDurationMinutes());
+            if (node.getTransitMinutes() > 0) route.put("travel_minutes", node.getTransitMinutes());
+            if (node.isLocked()) route.put("is_locked", true);
             if (!node.getTime().isEmpty()) {
                 route.put("time", node.getTime());
             }
@@ -316,6 +319,7 @@ public final class PlanningRepository {
                 ? "OmniRoute 生成的" + request.getDestination() + "方案"
                 : result.getSummary());
         content.put("city", request.getDestination());
+        if (!request.getStartDate().isEmpty()) content.put("start_date", request.getStartDate());
         content.put("days", days);
         content.put("routes", routes);
         content.put("generated_by", "omniroute-android-ws");

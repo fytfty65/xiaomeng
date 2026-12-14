@@ -35,9 +35,12 @@ public final class TripContentEditor {
         if (root == null) {
             return nodes;
         }
+        int index = 0;
         for (Stored stored : collectStored(root)) {
+            index++;
             RouteNode node = RouteNode.parse(stored.json, stored.fallbackDay);
             if (node != null) {
+                node.setOrigin(index - 1);
                 nodes.add(node);
             }
         }
@@ -84,14 +87,7 @@ public final class TripContentEditor {
             root = new JsonObject();
         }
 
-        // 原始 route 对象按「名称|时间」排队，编辑后的节点依次认领；
-        // 认领不到的（新增节点）才新建对象。
-        Map<String, Deque<JsonObject>> originals = new LinkedHashMap<>();
-        for (Stored stored : collectStored(root)) {
-            String key = nameOf(stored.json) + "|" + textOrEmpty(stored.json, "time");
-            originals.computeIfAbsent(key, ignored -> new ArrayDeque<>()).add(stored.json);
-        }
-
+        List<Stored> originals = collectStored(root);
         JsonArray routes = new JsonArray();
         int maxDay = Math.max(1, dayCount);
         for (RouteNode node : nodes) {
@@ -100,8 +96,9 @@ public final class TripContentEditor {
             }
             maxDay = Math.max(maxDay, node.getDay());
             String key = node.getName() + "|" + node.getTime();
-            Deque<JsonObject> pool = originals.get(key);
-            JsonObject route = pool == null ? null : pool.pollFirst();
+            Integer index = node.getOrigin();
+            JsonObject route = index != null && index >= 0 && index < originals.size()
+                    ? originals.get(index).json.deepCopy() : null;
             if (route == null) {
                 route = new JsonObject();
                 route.addProperty("name", node.getName());
@@ -121,7 +118,22 @@ public final class TripContentEditor {
                 }
             }
             route.addProperty("day", node.getDay());
-            applyNote(route, notes == null ? null : notes.get(key));
+            if (!node.getTime().isEmpty()) route.addProperty("time", node.getTime());
+            if (node.getDurationMinutes() > 0) {
+                route.addProperty("duration_minutes", node.getDurationMinutes());
+                if (route.has("duration_min")) route.addProperty("duration_min", node.getDurationMinutes());
+            }
+            if (node.getTransitMinutes() == 0) {
+                route.remove("travel_minutes");
+                route.remove("transit_minutes");
+            }
+            if (node.isLocked() || route.has("is_locked")) route.addProperty("is_locked", node.isLocked());
+            if (route.has("isLocked")) route.addProperty("isLocked", node.isLocked());
+            if (notes != null) {
+                String originalKey = index != null && index >= 0 && index < originals.size()
+                        ? node.getName() + "|" + textOrEmpty(originals.get(index).json, "time") : key;
+                applyNote(route, notes.getOrDefault(key, notes.get(originalKey)));
+            }
             routes.add(route);
         }
 

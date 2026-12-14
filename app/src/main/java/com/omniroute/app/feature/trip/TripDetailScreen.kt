@@ -1,6 +1,9 @@
 package com.omniroute.app.feature.trip
 
 import com.omniroute.app.core.ui.theme.spatialIsland
+import com.omniroute.app.core.planning.*
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import com.omniroute.app.core.ui.theme.world
 
 import androidx.compose.ui.res.stringResource
@@ -77,6 +80,7 @@ import com.omniroute.app.feature.plan.RouteEditorScreen
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TripDetailScreen(
+    focus:String="",
     container: AppContainer,
     tripId: String,
     onReplanNode: (String, String) -> Unit,
@@ -113,8 +117,54 @@ fun TripDetailScreen(
     }
 
     val trip = state.trip
+    var panel by rememberSaveable(tripId) { mutableStateOf(focus) }
+    val d=panel.split(":").getOrNull(1)?.toIntOrNull()?:1
+    val index=panel.split(":").getOrNull(2)?.toIntOrNull()?:0
+    val user=container.authRepository.user?.id.orEmpty()
+    val prefs=remember{context.getSharedPreferences("active-route",Context.MODE_PRIVATE)}
+    var pinned by remember{mutableStateOf(prefs.getString(user,null)==tripId)}
+    fun closePanel(){
+        if(focus.isNotEmpty() && panel==focus) onBack() else panel=""
+    }
+    LaunchedEffect(trip,panel,state.pending){
+        if(trip!=null && panel.startsWith("edit:") && !state.editorOpen && state.pending==null){
+            viewModel.openEditor()
+            panel="editing:"+d
+        }
+    }
+    if(state.pending?.draft!=null){
+        OfflineRoute(state.pending!!,state.actionBusy,viewModel::loadBaseMap,onBack,viewModel::retry,viewModel::discard){latest->
+            viewModel.commit(state.pending!!.draft!!.content,state.pending!!.draft!!.day,latest)
+        }
+        return
+    }
+    if(state.editorOpen && trip!=null){
+        RouteEditorScreen(city=trip.destCity,nodes=state.editorNodes,
+            dayCount=maxOf(trip.days,state.editorNodes.maxOfOrNull{it.day}?:1,1),notes=state.editorNotes,
+            onNoteChange=viewModel::onNoteChange,loadBaseMap=viewModel::loadBaseMap,
+            onClose={viewModel.closeEditor();if(focus.startsWith("edit:"))onBack() else panel=""},
+            onApply=viewModel::applyEdits,initialDay=d,date=trip.start(),
+            onVisit={day,i->viewModel.closeEditor();panel="stop:"+day+":"+i})
+        if(state.actionBusy)LinearProgressIndicator(Modifier.fillMaxWidth().statusBarsPadding())
+        return
+    }
+    if(trip!=null && panel.startsWith("stop:")){
+        val stops=remember(trip,d){TripContentEditor.readNodes(trip.content).filter{it.day==d}}
+        val stop=stops.getOrNull(index)
+        if(stop!=null){
+            VisitScreen(trip,stops,index,state,viewModel,onClose=::closePanel,
+                next={viewModel.clearCard();panel="stop:"+d+":"+(index+1)},
+                route={viewModel.clearCard();panel="edit:"+d},
+                more={
+                    TripItinerary.parse(trip.content).days.firstOrNull{it.dayNumber==d}?.items?.getOrNull(index)?.let{
+                        viewModel.openItem(d,it)
+                    }
+                })
+            if(state.actionItem==null)return
+        }
+    }
 
-    Box(
+    if(!panel.startsWith("stop:") || state.actionItem==null) Box(
         modifier = Modifier
             .fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
@@ -209,6 +259,10 @@ fun TripDetailScreen(
                                 InlineBanner(text = it, bg = ErrorBg, fg = ErrorFg, icon = Icons.Filled.Warning)
                                 Spacer(modifier = Modifier.height(10.dp))
                             }
+                            TextButton(onClick={
+                                pinned=!pinned
+                                if(pinned)prefs.edit().putString(user,tripId).apply() else prefs.edit().remove(user).apply()
+                            }){Text(if(pinned)"✓ 已设为当前旅程 · 取消置顶" else "设为首页当前旅程",color=LocalAppPalette.current.ink)}
                             TripDetailHeader(
                                 trip = trip,
                                 summary = itinerary?.summary,
@@ -249,7 +303,7 @@ fun TripDetailScreen(
                                     isBooked = { item ->
                                         state.bookingMarks.isBooked(day.dayNumber, item.name.orEmpty())
                                     },
-                                    onItemClick = { item -> viewModel.openItem(day.dayNumber, item) },
+                                    onItemClick = { item -> panel="stop:"+day.dayNumber+":"+day.items.indexOf(item) },
                                 )
                                 Spacer(modifier = Modifier.height(12.dp))
                             }
@@ -262,28 +316,6 @@ fun TripDetailScreen(
             }
         }
         CoverStatusShade()
-    }
-
-    // 已保存行程的路线编辑：复用规划结果页的编辑页，返回/完成都会把改动落库。
-    if (state.editorOpen && trip != null) {
-        val editorDayCount = maxOf(
-            trip.days,
-            state.editorNodes.maxOfOrNull { it.day } ?: 1,
-            1,
-        )
-        RouteEditorScreen(
-            nodes = state.editorNodes,
-            city = trip.destCity,
-            dayCount = editorDayCount,
-            notes = state.editorNotes,
-            onNoteChange = { key, value -> viewModel.onNoteChange(key, value) },
-            loadBaseMap = { center, zoom, width, height ->
-                viewModel.loadBaseMap(center, zoom, width, height)
-            },
-            onClose = { viewModel.closeEditor() },
-            onApply = { updated -> viewModel.applyEdits(updated) },
-        )
-        return
     }
 
     if (state.renameOpen && trip != null) {

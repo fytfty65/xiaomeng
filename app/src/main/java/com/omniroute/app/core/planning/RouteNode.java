@@ -18,6 +18,36 @@ import java.util.Objects;
 public final class RouteNode {
 
     private final int day;
+    // Occurrence in the original document, not an index into the reordered list.
+    private Integer origin;
+    private int durationMinutes;
+    private int transitMinutes;
+    private boolean locked;
+    public Integer getOrigin() { return origin; }
+    public int getDurationMinutes() { return durationMinutes; }
+    public int getTransitMinutes() { return transitMinutes; }
+    public boolean isLocked() { return locked; }
+    void setOrigin(int index) { origin = index; }
+    private RouteNode carry(RouteNode copy) {
+        copy.origin = origin;
+        copy.durationMinutes = durationMinutes;
+        copy.transitMinutes = transitMinutes;
+        copy.locked = locked;
+        return copy;
+    }
+    public RouteNode scheduled(String arrival, int stay, boolean fixed) {
+        RouteNode copy = carry(new RouteNode(day, name, arrival, transport, costEstimate,
+                description, address, openTime, rating, tags, hotel, lng, lat, hasCoordinate,
+                officialUrl, sourceLabel, observedAt, estimated, trust, trustLabel, trustAction, trustMessage));
+        copy.durationMinutes = stay;
+        copy.locked = fixed;
+        return copy;
+    }
+    public RouteNode withoutTransit() {
+        RouteNode copy = scheduled(time, durationMinutes, locked);
+        copy.transitMinutes = 0;
+        return copy;
+    }
     private final String name;
     private final String time;
     private final String transport;
@@ -258,7 +288,7 @@ public final class RouteNode {
         if (nextDay == day) {
             return this;
         }
-        return new RouteNode(
+        return carry(new RouteNode(
                 nextDay,
                 name,
                 time,
@@ -280,7 +310,7 @@ public final class RouteNode {
                 trust,
                 trustLabel,
                 trustAction,
-                trustMessage);
+                trustMessage));
     }
 
     @Override
@@ -292,7 +322,7 @@ public final class RouteNode {
             return false;
         }
         RouteNode that = (RouteNode) other;
-        return day == that.day
+        return day == that.day && Objects.equals(origin, that.origin) && durationMinutes == that.durationMinutes && locked == that.locked && transitMinutes == that.transitMinutes
                 && hotel == that.hotel
                 && hasCoordinate == that.hasCoordinate
                 && estimated == that.estimated
@@ -318,7 +348,7 @@ public final class RouteNode {
 
     @Override
     public int hashCode() {
-        return Objects.hash(
+        return Objects.hash(origin, durationMinutes, locked, transitMinutes,
                 day,
                 name,
                 time,
@@ -401,7 +431,7 @@ public final class RouteNode {
         String trust = asString(obj, "trust");
         boolean estimated = asBool(obj, "estimated") || "estimated".equals(trust);
 
-        return new RouteNode(
+        RouteNode node = new RouteNode(
                 day,
                 name,
                 asString(obj, "time"),
@@ -428,6 +458,10 @@ public final class RouteNode {
                 asString(obj, "trust_label"),
                 asString(obj, "trust_action"),
                 asString(obj, "trust_message"));
+        node.durationMinutes = Math.max(0, asInt(obj, "duration_minutes", asInt(obj,"duration_min", 0)));
+        node.transitMinutes = Math.max(0, asInt(obj, "travel_minutes", asInt(obj, "transit_minutes", 0)));
+        node.locked = asBool(obj, "is_locked") || asBool(obj, "isLocked");
+        return node;
     }
 
     static String storedName(JsonObject obj) {

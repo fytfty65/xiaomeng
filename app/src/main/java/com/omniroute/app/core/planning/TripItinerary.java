@@ -100,7 +100,7 @@ public final class TripItinerary {
         Item item = new Item(
                 name,
                 text(route, "type"),
-                integer(route, "duration_minutes"),
+                route.has("duration_minutes") ? integer(route, "duration_minutes") : integer(route, "duration_min"),
                 bool(route, "estimated"),
                 text(route, "price_label"),
                 firstText(route, "official_url", "booking_url", "url"),

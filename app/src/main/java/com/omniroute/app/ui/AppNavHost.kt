@@ -86,8 +86,8 @@ private object Routes {
     const val PLANNING = "planning"
     const val PLANNING_ROUTE = "planning?$QUICK_PLAN_CITY={$QUICK_PLAN_CITY}&$QUICK_PLAN_DAYS={$QUICK_PLAN_DAYS}&edition={edition}&autostart={autostart}"
     private const val EDITION_PATTERN = "?edition={edition}"
-    const val TRIP_DETAIL = "trip_detail/{tripId}$EDITION_PATTERN"
-    const val JOURNEY = "journey/{tripId}$EDITION_PATTERN"
+    const val TRIP_DETAIL = "trip_detail/{tripId}$EDITION_PATTERN&focus={focus}"
+    const val JOURNEY = "journey/{tripId}$EDITION_PATTERN&packing={packing}"
     const val BUDGET = "budget/{tripId}$EDITION_PATTERN"
     const val CANDIDATE_DETAIL = "candidate_detail/{group}/{candidateId}$EDITION_PATTERN"
 
@@ -252,6 +252,12 @@ fun AppNavHost(
                 HomeScreen(
                     viewModel = homeModel(owner, container),
                     onPreview = { preview = it },
+                    onFocusTrip = { id, focus ->
+                        navController.navigate(Routes.tripDetail(id,preview)+"&focus="+focus)
+                    },
+                    onSeeAll = {selectTab(DockItem.Trips)},
+                    onBudget = {navController.navigate(Routes.budget(it,preview))},
+                    onPacking = {navController.navigate(Routes.journey(it,preview)+"&packing=true")},
                     onStartPlanning = { navController.navigate(Routes.PLANNING) },
                     onQuickPlan = { city, days ->
                         navController.navigate(Routes.quickPlanning(city, days)) { launchSingleTop = true }
@@ -408,11 +414,12 @@ fun AppNavHost(
                 }
             }
 
-            composable(Routes.TRIP_DETAIL, arguments = listOf(editionArgument())) { entry ->
+            composable(Routes.TRIP_DETAIL, arguments = listOf(editionArgument(),navArgument("focus"){ defaultValue="" })) { entry ->
                 val tripId = entry.arguments?.getString("tripId").orEmpty()
                 val lockedSeason = entry.lockedSeason()
                 SeasonEditionTheme(lockedSeason ?: season) {
                     TripDetailScreen(
+                        focus = entry.arguments?.getString("focus").orEmpty(),
                         container = container,
                         tripId = tripId,
                         onReplanNode = { city, nodeName ->
@@ -449,11 +456,12 @@ fun AppNavHost(
                 }
             }
 
-            composable(Routes.JOURNEY, arguments = listOf(editionArgument())) { entry ->
+            composable(Routes.JOURNEY, arguments = listOf(editionArgument(),navArgument("packing"){ defaultValue="false" })) { entry ->
                 val tripId = entry.arguments?.getString("tripId").orEmpty()
                 val lockedSeason = entry.lockedSeason()
                 SeasonEditionTheme(lockedSeason ?: season) {
                     JourneyScreen(
+                        packingOnly=entry.arguments?.getString("packing")=="true",
                         container = container,
                         tripId = tripId,
                         onBack = { navController.popBackStack() },
@@ -474,6 +482,7 @@ fun AppNavHost(
             }
         }
 
+        var traveling by remember { mutableStateOf(false) }
         var warning by remember(currentUser?.id) { mutableStateOf(false) }
         if (primary != null && entry != null) {
             val owner = remember(entry) { navController.getBackStackEntry(Routes.HOME) }
@@ -487,6 +496,7 @@ fun AppNavHost(
             androidx.compose.runtime.SideEffect {
                 lastTab = primary
                 warning = hasWarning
+                traveling = data.current != null
             }
         }
         AnimatedVisibility(
@@ -495,7 +505,8 @@ fun AppNavHost(
             enter = slideInVertically(tween(220)) { it },
             exit = slideOutVertically(tween(220)) { it },
         ) {
-            SeasonalDock(dockSeason, primary ?: if (route == Routes.PLANNING_ROUTE) DockItem.Plan else lastTab,
+            if (primary == DockItem.Home && traveling) MistDock(dockSeason,warning,::selectTab)
+            else SeasonalDock(dockSeason, primary ?: if (route == Routes.PLANNING_ROUTE) DockItem.Plan else lastTab,
                 warning, onPick = { selectTab(it) })
         }
     }

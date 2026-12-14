@@ -52,7 +52,7 @@ internal data class PlaceLookup(
                     .appendQueryParameter("lon", longitude.toString()).build()
                 if (open(context, native, "com.autonavi.minimap")) return true
             }
-            if (open(context, detail)) return true
+            if (openWeb(context, detail, "com.autonavi.minimap")) return true
         }
         val native = Uri.parse(if (located) "androidamap://viewMap" else "androidamap://poi").buildUpon()
             .appendQueryParameter("sourceApplication", "OmniRoute").appendQueryParameter("dev", "0")
@@ -67,12 +67,43 @@ internal data class PlaceLookup(
             if (!city.isNullOrBlank()) web.appendQueryParameter("city", city)
         }
         return open(context, native.build(), "com.autonavi.minimap") ||
-            open(context, web.appendQueryParameter("src", "OmniRoute").build())
+            openWeb(context, web.appendQueryParameter("src", "OmniRoute").build(), "com.autonavi.minimap")
     }
 
-    fun openGuide(context: Context): Boolean = open(context,
+    fun directions(context: Context): Boolean {
+        if (!located) return openMap(context)
+        val native = Uri.parse("androidamap://route").buildUpon()
+            .appendQueryParameter("sourceApplication", "OmniRoute")
+            .appendQueryParameter("dlat", latitude.toString())
+            .appendQueryParameter("dlon", longitude.toString())
+            .appendQueryParameter("dname", name)
+            .appendQueryParameter("dev", "0")
+            .appendQueryParameter("t", "4").build()
+        if (open(context, native, "com.autonavi.minimap")) return true
+        val web = Uri.parse("https://uri.amap.com/navigation").buildUpon()
+            .appendQueryParameter("to", "$longitude,$latitude," + name.orEmpty().replace(',', '，'))
+            .appendQueryParameter("mode", "walk")
+            .appendQueryParameter("src", "OmniRoute")
+            .appendQueryParameter("callnative", "0")
+            .appendQueryParameter("coordinate", "gaode").build()
+        return openWeb(context, web, "com.autonavi.minimap")
+    }
+
+    fun openGuide(context: Context): Boolean = openWeb(context,
         detailUri("mafengwo.cn") ?: Uri.parse("https://www.mafengwo.cn/search/q.php").buildUpon()
-            .appendQueryParameter("q", "$query 旅游攻略").build())
+            .appendQueryParameter("q", "$query 旅游攻略").build(), "com.mfw.roadbook")
+
+    private fun openWeb(context: Context, uri: Uri, app: String): Boolean {
+        if (open(context, uri, app)) return true
+        if (runCatching { android.webkit.WebView.getCurrentWebViewPackage() }.getOrNull() != null &&
+            uri.userInfo == null && uri.port in listOf(-1, 443)) {
+            val opened = runCatching {
+                context.startActivity(Intent(context, PlaceWebActivity::class.java).setData(uri))
+            }.isSuccess
+            if (opened) return true
+        }
+        return open(context, uri)
+    }
 
     private companion object {
         val amapId = Regex("B[A-Za-z0-9]{9}")
@@ -108,5 +139,11 @@ internal fun PlaceLinks(place: PlaceLookup, ink: Color = LocalAppPalette.current
         TextButton(onClick = { showFailure(place.openGuide(context)) }) {
             Text(stringResource(R.string.place_guide), color = ink)
         }
+    }
+}
+
+internal fun RouteNode.navigate(context: Context, city: String?) {
+    if (!placeLookup(city).directions(context)) {
+        Toast.makeText(context, R.string.place_link_unavailable, Toast.LENGTH_SHORT).show()
     }
 }

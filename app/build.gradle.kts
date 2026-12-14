@@ -157,6 +157,8 @@ dependencies {
     implementation(libs.mlkit.text.recognition.chinese)
     // 风险提醒：后台定时巡检 + 系统通知，不依赖 Firebase 配置。
     implementation(libs.androidx.work.runtime.ktx)
+    implementation("androidx.room:room-runtime:2.6.1")
+    annotationProcessor("androidx.room:room-compiler:2.6.1")
 
     testImplementation("junit:junit:4.13.2")
 
